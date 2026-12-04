@@ -20,7 +20,7 @@ public sealed class AppSettings
     public string SkinFile { get; set; } = "芙芙·当前背景.png";
     public double SkinOpacity { get; set; } = 0.72;
     public Dictionary<string, GameSettings> Games { get; set; } = new();
-    public bool ShowLog { get; set; } = false;
+    public bool ShowLog { get; set; } = true;
 
     [JsonIgnore]
     public static string FilePath { get; } = Path.Combine(AppContext.BaseDirectory, "config.json");

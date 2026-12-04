@@ -62,10 +62,12 @@ public partial class MainWindow : Window
 
     // 卡片三态配色。抽成常量是为了给 Tween 一个明确的起点（原来选中/hover 全是瞬变）
     private static readonly Color CardIdleBg = Color.FromArgb(0x8C, 0x18, 0x1B, 0x25);
-    private static readonly Color CardHoverBg = Color.FromArgb(0xA6, 0x1E, 0x22, 0x30);
+    private static readonly Color CardHoverBg = Color.FromArgb(0xB8, 0x1E, 0x22, 0x30);
     private static readonly Color CardActiveBg = Color.FromArgb(0xAA, 0x1E, 0x22, 0x30);
     private static readonly Color CardIdleBorder = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF);
     private static readonly Color DotIdleBorder = Color.FromArgb(0x77, 0xFF, 0xFF, 0xFF);
+    // 侧边栏游戏项 hover 底色（未选中时才生效）
+    private static readonly Color SidebarHoverBg = Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF);
 
     private readonly AppSettings _settings;
     private readonly List<GameVm> _games;
@@ -139,8 +141,8 @@ public partial class MainWindow : Window
 
             var icon = new Image
             {
-                Width = 30,
-                Height = 30,
+                Width = 32,
+                Height = 32,
                 Source = new BitmapImage(new Uri("pack://application:,,,/" + vm.Def.IconPath)),
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -151,25 +153,29 @@ public partial class MainWindow : Window
                 Text = vm.Def.DisplayName,
                 FontSize = 13.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = Brushes.White,
-                Effect = (Effect)FindResource("TextShadow"),
+                Foreground = (Brush)FindResource("TextPrimary"),
             });
             texts.Children.Add(new TextBlock
             {
                 Text = vm.Def.Subtitle.Split('·')[0].Trim(),
-                FontSize = 10.5,
-                Foreground = new SolidColorBrush(Color.FromArgb(0xBB, 0xFF, 0xFF, 0xFF)),
-                Effect = (Effect)FindResource("TextShadow"),
+                FontSize = (double)FindResource("FsCaption"),
+                Foreground = (Brush)FindResource("TextSecondary"),
+                Margin = new Thickness(0, 2, 0, 0),
             });
             var badge = new Border
             {
-                CornerRadius = new CornerRadius(5),
+                CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(7, 2, 7, 2),
-                Margin = new Thickness(9, 0, 0, 0),
+                Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = new SolidColorBrush(Color.FromArgb(0x30, accent.R, accent.G, accent.B)),
                 Visibility = Visibility.Collapsed,
-                Child = new TextBlock { Text = "当前", FontSize = 10, Foreground = new SolidColorBrush(accent) },
+                Child = new TextBlock
+                {
+                    Text = "当前",
+                    FontSize = (double)FindResource("FsCaption"),
+                    Foreground = new SolidColorBrush(accent),
+                },
             };
 
             var panel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
@@ -179,12 +185,22 @@ public partial class MainWindow : Window
             var bd = new Border
             {
                 Child = panel,
-                CornerRadius = new CornerRadius(11),
-                Padding = new Thickness(10, 9, 10, 9),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(11, 10, 11, 10),
                 BorderThickness = new Thickness(1),
+                BorderBrush = Brushes.Transparent,
             };
-            var btn = new Button { Content = bd, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 8), Style = (Style)FindResource("NoChromeButton") };
+            var btn = new Button
+            {
+                Content = bd,
+                Margin = new Thickness(0, 0, 0, 6),
+                Style = (Style)FindResource("NoChromeButton"),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(btn, vm.Def.DisplayName);
             btn.Click += (_, _) => SelectGame(vm);
+            // 之前侧边栏项完全没有 hover 反馈，鼠标移上去毫无反应
+            btn.MouseEnter += (_, _) => { if (!vm.IsSelected) Tween(bd, SidebarHoverBg, null); };
+            btn.MouseLeave += (_, _) => { if (!vm.IsSelected) Tween(bd, Colors.Transparent, null); };
             GameList.Children.Add(btn);
             vm.PropertyChanged += (_, _) => StyleGameButton(bd, badge, vm, accent);
             StyleGameButton(bd, badge, vm, accent);
@@ -254,9 +270,9 @@ public partial class MainWindow : Window
         TitleHint.Text = vm.Def.DisplayName + " · 正在检测当前服务器…";
 
         var accent = ParseColor(vm.Def.Accent);
-        ChipCurrent.Background = new SolidColorBrush(Color.FromArgb(0x33, accent.R, accent.G, accent.B));
-        ChipCurrentText.Foreground = new SolidColorBrush(accent);
-        Progress.Foreground = new SolidColorBrush(accent);
+        // 主题色写进全局资源：Styles.xaml 里所有 {DynamicResource Accent*} 自动跟随，
+        // 不用再逐个控件设前景/背景（原来 ChipCurrent / Progress / 输入框选中色各写一份）
+        ApplyAccent(accent, ParseColor(vm.Def.AccentDeep));
         BtnSwitch.Background = new LinearGradientBrush(
             new GradientStopCollection
             {
@@ -269,6 +285,19 @@ public partial class MainWindow : Window
         ApplySkinFile(_settings.SkinFile);
         BuildServerCards();
         RefreshStatus();
+    }
+
+    /// <summary>把当前游戏的主题色写进 Application 资源，驱动所有 DynamicResource 引用。</summary>
+    private static void ApplyAccent(Color accent, Color deep)
+    {
+        var res = Application.Current.Resources;
+        res["Accent"] = new SolidColorBrush(accent);
+        res["AccentSoft"] = new SolidColorBrush(Color.FromArgb(0x33, accent.R, accent.G, accent.B));
+        res["AccentDeep"] = new SolidColorBrush(deep);
+        // 主题色够亮就压深色字，否则白字（绝区零的青、深紫都偏亮，这里留个开关位）
+        res["OnAccent"] = new SolidColorBrush(accent.R * 0.299 + accent.G * 0.587 + accent.B * 0.114 > 140
+            ? Color.FromRgb(0x16, 0x12, 0x08)
+            : Colors.White);
     }
 
     private void BuildServerCards()
@@ -297,27 +326,32 @@ public partial class MainWindow : Window
             var name = new TextBlock
             {
                 Text = info.Name,
-                FontSize = 17,
+                FontSize = (double)FindResource("FsTitle"),
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
+                Foreground = (Brush)FindResource("TextPrimary"),
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
             var curBadge = new Border
             {
                 Background = new SolidColorBrush(Color.FromArgb(0x30, accent.R, accent.G, accent.B)),
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(7, 2, 7, 2),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 2, 8, 2),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center,
                 Visibility = Visibility.Collapsed,
-                Child = new TextBlock { Text = "当前", FontSize = 10, Foreground = new SolidColorBrush(accent) },
+                Child = new TextBlock
+                {
+                    Text = "当前",
+                    FontSize = (double)FindResource("FsCaption"),
+                    Foreground = new SolidColorBrush(accent),
+                },
             };
 
             // 表头用列定义排布：圆点 / 名称 / 「当前」徽标各占一列，
             // 不再靠 Margin 魔法数字把文字压到圆点旁边（字号一变就错位）
-            var head = new Grid { Margin = new Thickness(0, 0, 0, 5) };
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            var head = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetColumn(name, 1);
@@ -329,9 +363,9 @@ public partial class MainWindow : Window
             var sub = new TextBlock
             {
                 Text = info.LoginDesc,
-                FontSize = 10.5,
-                Margin = new Thickness(18, 0, 0, 0),   // 与名称左对齐
-                Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xE8, 0xEC, 0xF4)),
+                FontSize = (double)FindResource("FsSmall"),
+                Margin = new Thickness(20, 0, 0, 0),   // 与名称左对齐
+                Foreground = (Brush)FindResource("TextSecondary"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
 
@@ -342,15 +376,16 @@ public partial class MainWindow : Window
             var bd = new Border
             {
                 Child = body,
-                CornerRadius = new CornerRadius(13),
-                Padding = new Thickness(16, 13, 16, 13),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(18, 16, 18, 16),
                 Background = new SolidColorBrush(CardIdleBg),
                 BorderThickness = new Thickness(1.4),
                 BorderBrush = new SolidColorBrush(CardIdleBorder),
                 // UniformGrid 已把一行三等分，第三张再留 14px 右边距就左 36 / 右 48 不对称
-                Margin = new Thickness(0, 0, i == 2 ? 0 : 14, 0),
+                Margin = new Thickness(0, 0, i == 2 ? 0 : 12, 0),
             };
-            var btn = new Button { Content = bd, Tag = svm, Cursor = Cursors.Hand, Style = (Style)FindResource("NoChromeButton") };
+            var btn = new Button { Content = bd, Tag = svm, Style = (Style)FindResource("NoChromeButton") };
+            System.Windows.Automation.AutomationProperties.SetName(btn, info.Name);
             btn.Click += (_, _) =>
             {
                 _target = kind;
@@ -452,9 +487,7 @@ public partial class MainWindow : Window
     private void SetStage(string text, bool error = false)
     {
         StageText.Text = text;
-        StageText.Foreground = error
-            ? new SolidColorBrush(Color.FromRgb(0xE0, 0x6C, 0x6C))
-            : (Brush)FindResource("TextPrimary");
+        StageText.Foreground = error ? (Brush)FindResource("Danger") : (Brush)FindResource("TextPrimary");
     }
 
     // ================= 切换流程 =================
@@ -496,6 +529,7 @@ public partial class MainWindow : Window
         Progress.Visibility = Visibility.Visible;
         Progress.Value = 0;
         _logLines.Clear();
+        LogEmpty.Visibility = Visibility.Visible;
         ShowLog(true, temp: true);
 
         _switchCts = new CancellationTokenSource();
@@ -598,7 +632,7 @@ public partial class MainWindow : Window
 
         var list = new ScrollViewer
         {
-            Margin = new Thickness(20, 2, 20, 0),
+            Margin = new Thickness(24, 4, 24, 0),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         // 三列铺满弹窗宽度：卡片宽度 = (弹窗内容宽 - 列间距) / 3
@@ -610,13 +644,13 @@ public partial class MainWindow : Window
         Grid.SetRow(list, 2);
         root.Children.Add(list);
 
-        var foot = new StackPanel { Margin = new Thickness(20, 6, 20, 14) };
+        var foot = new StackPanel { Margin = new Thickness(24, 8, 24, 20) };
         var opRow = new DockPanel { LastChildFill = false };
         var opLabel = new TextBlock
         {
             Text = "背景不透明度",
-            FontSize = 12,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xEC, 0xF4)),
+            FontSize = (double)FindResource("FsSmall"),
+            Foreground = (Brush)FindResource("TextSecondary"),
             VerticalAlignment = VerticalAlignment.Center,
         };
         var slider = new Slider
@@ -631,8 +665,8 @@ public partial class MainWindow : Window
         var opVal = new TextBlock
         {
             Text = slider.Value.ToString("P0"),
-            FontSize = 12,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xEC, 0xF4)),
+            FontSize = (double)FindResource("FsSmall"),
+            Foreground = (Brush)FindResource("TextPrimary"),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(12, 0, 0, 0),
             MinWidth = 42,
@@ -686,8 +720,8 @@ public partial class MainWindow : Window
             grid.Children.Add(new TextBlock
             {
                 Text = "不使用皮肤",
-                Foreground = Brushes.White,
-                FontSize = 12,
+                Foreground = (Brush)FindResource("TextPrimary"),
+                FontSize = (double)FindResource("FsSmall"),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             });
@@ -698,13 +732,24 @@ public partial class MainWindow : Window
             if (thumb != null) img.Source = thumb;
             grid = new Grid();
             grid.Children.Add(img);
+            // 底部渐变遮罩：原来名称是半透明黑块直接压在图上，换成渐变才不生硬
+            grid.Children.Add(new Border
+            {
+                Height = 40,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Background = new LinearGradientBrush(
+                    new GradientStopCollection
+                    {
+                        new(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 0),
+                        new(Color.FromArgb(0xCC, 0x00, 0x00, 0x00), 1),
+                    }, 90),
+            });
             grid.Children.Add(new TextBlock
             {
                 Text = skin.Name,
-                FontSize = 10.5,
+                FontSize = (double)FindResource("FsCaption"),
                 Foreground = Brushes.White,
-                Background = new SolidColorBrush(Color.FromArgb(0x99, 0x00, 0x00, 0x00)),
-                Padding = new Thickness(5, 2, 5, 2),
+                Margin = new Thickness(8, 0, 8, 6),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Bottom,
                 MaxWidth = cardWidth,
@@ -712,14 +757,39 @@ public partial class MainWindow : Window
             });
         }
 
+        if (isSelected)
+        {
+            // 选中角标：光靠描边不够醒目，叠一个主题色对勾
+            var check = new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(11),
+                Background = new SolidColorBrush(accent),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 7, 7, 0),
+                Child = new TextBlock
+                {
+                    Style = (Style)FindResource("GlyphText"),
+                    Text = "\uE73E",
+                    FontSize = 12,
+                    Foreground = (Brush)FindResource("OnAccent"),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            grid.Children.Add(check);
+        }
+
         var bd = new Border
         {
             Width = cardWidth,
             Child = grid,
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = new CornerRadius(8),
             ClipToBounds = true,
             BorderThickness = new Thickness(isSelected ? 2.4 : 1),
-            BorderBrush = isSelected ? new SolidColorBrush(accent) : new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
+            BorderBrush = isSelected ? new SolidColorBrush(accent) : new SolidColorBrush(CardIdleBorder),
             Margin = new Thickness(0, 0, 8, 12),
             Cursor = Cursors.Hand,
             ToolTip = skin == null ? "恢复默认渐变背景" : skin.Source + " / " + skin.Name,
@@ -739,6 +809,9 @@ public partial class MainWindow : Window
             _settings.Save();
             CloseOverlay();
         };
+        // hover 提亮描边，和主界面的卡片反馈保持一致
+        bd.MouseEnter += (_, _) => { if (!isSelected) Tween(bd, null, Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF)); };
+        bd.MouseLeave += (_, _) => { if (!isSelected) Tween(bd, null, CardIdleBorder); };
         return bd;
     }
 
@@ -789,17 +862,17 @@ public partial class MainWindow : Window
     {
         var root = DialogRoot("游戏路径设置", out var closeBtn);
 
-        var rows = new StackPanel { Margin = new Thickness(22, 4, 22, 0) };
+        var rows = new StackPanel { Margin = new Thickness(24, 4, 24, 0) };
         var editors = new Dictionary<string, (TextBox Game, TextBox Pack)>();
         foreach (var vm in _games)
         {
             rows.Children.Add(new TextBlock
             {
                 Text = vm.Def.DisplayName,
-                FontSize = 13,
+                FontSize = (double)FindResource("FsBody"),
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF4, 0xF8)),
-                Margin = new Thickness(0, 10, 0, 6),
+                Foreground = (Brush)FindResource("TextPrimary"),
+                Margin = new Thickness(0, 14, 0, 8),
             });
             var gTb = RowEditor(rows, "游戏目录", vm.Settings.GamePath);
             var pTb = RowEditor(rows, "资源替换包", vm.Settings.PackPath);
@@ -813,13 +886,16 @@ public partial class MainWindow : Window
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 8, 20, 14),
+            Margin = new Thickness(0, 10, 24, 20),
         };
         var save = new Button
         {
             Content = "保存",
             Style = (Style)FindResource("PillButton"),
-            Padding = new Thickness(26, 7, 26, 7),
+            Padding = new Thickness(28, 8, 28, 8),
+            Background = (Brush)FindResource("Accent"),
+            Foreground = (Brush)FindResource("OnAccent"),
+            FontWeight = FontWeights.SemiBold,
         };
         save.Click += (_, _) =>
         {
@@ -843,15 +919,16 @@ public partial class MainWindow : Window
 
     private TextBox RowEditor(StackPanel parent, string label, string value)
     {
-        var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
+        var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(new TextBlock
         {
             Text = label,
-            FontSize = 12,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x84)),
+            FontSize = (double)FindResource("FsSmall"),
+            // 原来用 #6B7284，在 #171A23 底上对比度不足 4.5:1，读起来发虚
+            Foreground = (Brush)FindResource("TextDim"),
             VerticalAlignment = VerticalAlignment.Center,
         });
         var tb = new TextBox
@@ -900,20 +977,26 @@ public partial class MainWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var head = new Grid { Margin = new Thickness(20, 16, 14, 6) };
+        var head = new Grid { Margin = new Thickness(24, 20, 16, 8) };
         head.Children.Add(new TextBlock
         {
             Text = title,
-            FontSize = 17,
+            FontSize = (double)FindResource("FsTitle"),
             FontWeight = FontWeights.Bold,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF4, 0xF8)),
+            Foreground = (Brush)FindResource("TextPrimary"),
+            VerticalAlignment = VerticalAlignment.Center,
         });
-        closeBtn = new Button { Style = (Style)FindResource("IconButton"), HorizontalAlignment = HorizontalAlignment.Right };
+        closeBtn = new Button
+        {
+            Style = (Style)FindResource("IconButton"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         closeBtn.Content = new TextBlock
         {
-            Text = "\u2715",
+            Style = (Style)FindResource("GlyphText"),
+            Text = "\uE8BB",
             FontSize = 12,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF4, 0xF8)),
         };
         head.Children.Add(closeBtn);
         root.Children.Add(head);
@@ -1009,29 +1092,82 @@ public partial class MainWindow : Window
         await ShowDialog(message, showCancel: false);
     }
 
-    private Task<bool> ShowDialog(string message, bool showCancel)
+    /// <summary>提示框的语义类型：决定图标与强调色，警告和错误不再和普通提示长得一样。</summary>
+    private enum DialogKind { Info, Warning, Error }
+
+    /// <summary>按文案推断语义类型：调用方多数是直接抛异常消息进来，不逐个改签名。</summary>
+    private static DialogKind InferKind(string message)
+    {
+        if (message.StartsWith("✔")) return DialogKind.Info;
+        if (message.Contains("失败") || message.Contains("异常") || message.Contains("不存在") ||
+            message.Contains("未设置") || message.Contains("未找到"))
+            return DialogKind.Error;
+        if (message.StartsWith("⚠") || message.Contains("即将") || message.Contains("继续吗"))
+            return DialogKind.Warning;
+        return DialogKind.Info;
+    }
+
+    private Task<bool> ShowDialog(string message, bool showCancel) =>
+        ShowDialog(message, showCancel, InferKind(message));
+
+    private Task<bool> ShowDialog(string message, bool showCancel, DialogKind kind)
     {
         _dialogTcs = new TaskCompletionSource<bool>();
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        root.Children.Add(new TextBlock
+        var (glyph, tint) = kind switch
+        {
+            DialogKind.Warning => ("\uE7BA", Color.FromRgb(0xE8, 0xB4, 0x5A)),
+            DialogKind.Error => ("\uEA39", Color.FromRgb(0xE8, 0x73, 0x6F)),
+            _ => ("\uE946", Color.FromRgb(0x6F, 0xB8, 0xE8)),
+        };
+
+        var body = new Grid { Margin = new Thickness(26, 26, 26, 12) };
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var icon = new Border
+        {
+            Width = 40,
+            Height = 40,
+            CornerRadius = new CornerRadius(20),
+            Background = new SolidColorBrush(Color.FromArgb(0x26, tint.R, tint.G, tint.B)),
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 2, 16, 0),
+            Child = new TextBlock
+            {
+                Style = (Style)FindResource("GlyphText"),
+                Text = glyph,
+                FontSize = 19,
+                Foreground = new SolidColorBrush(tint),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        Grid.SetColumn(icon, 0);
+        body.Children.Add(icon);
+
+        var text = new TextBlock
         {
             Text = message,
-            FontSize = 13.5,
+            FontSize = (double)FindResource("FsBody"),
             LineHeight = 22,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xEC, 0xF4)),
-            Margin = new Thickness(26, 24, 26, 10),
+            Foreground = (Brush)FindResource("TextPrimary"),
             VerticalAlignment = VerticalAlignment.Center,
-        });
+        };
+        Grid.SetColumn(text, 1);
+        body.Children.Add(text);
+        Grid.SetRow(body, 0);
+        root.Children.Add(body);
 
         var btns = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 6, 22, 18),
+            Margin = new Thickness(0, 10, 26, 22),
         };
         // 纯提示（Alert）不该出现「取消」按钮，只有确认框才需要
         if (showCancel)
@@ -1040,6 +1176,7 @@ public partial class MainWindow : Window
             {
                 Content = "取消",
                 Style = (Style)FindResource("PillButton"),
+                Padding = new Thickness(22, 8, 22, 8),
                 Margin = new Thickness(0, 0, 10, 0),
             };
             cancel.Click += (_, _) => { _dialogTcs?.TrySetResult(false); CloseOverlay(); };
@@ -1049,13 +1186,14 @@ public partial class MainWindow : Window
         {
             Content = "确定",
             Style = (Style)FindResource("PillButton"),
-            Padding = new Thickness(24, 7, 24, 7),
-            Background = new SolidColorBrush(ParseColor(_current.Def.Accent)),
-            Foreground = new SolidColorBrush(Color.FromRgb(0x16, 0x12, 0x08)),
+            Padding = new Thickness(26, 8, 26, 8),
+            Background = (Brush)FindResource("Accent"),
+            Foreground = (Brush)FindResource("OnAccent"),
             FontWeight = FontWeights.SemiBold,
         };
         ok.Click += (_, _) => { _dialogTcs?.TrySetResult(true); CloseOverlay(); };
         btns.Children.Add(ok);
+        Grid.SetRow(btns, 1);
         root.Children.Add(btns);
 
         OpenOverlay(root);
@@ -1068,6 +1206,14 @@ public partial class MainWindow : Window
     {
         PopupHost.Child = content;
         Overlay.Visibility = Visibility.Visible;
+        // 淡入 + 轻微放大：原来直接切 Visibility，弹窗是「啪」一下出现的
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        Overlay.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(160))) { EasingFunction = ease });
+        PopupScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(0.96, 1, new Duration(TimeSpan.FromMilliseconds(200))) { EasingFunction = ease });
+        PopupScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(0.96, 1, new Duration(TimeSpan.FromMilliseconds(200))) { EasingFunction = ease });
     }
 
     private void CloseOverlay()
@@ -1078,6 +1224,10 @@ public partial class MainWindow : Window
         var tcs = _dialogTcs;
         _dialogTcs = null;
         tcs?.TrySetResult(false);
+        Overlay.BeginAnimation(OpacityProperty, null);
+        Overlay.Opacity = 0;
+        PopupScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        PopupScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
         Overlay.Visibility = Visibility.Collapsed;
         PopupHost.Child = null;
     }
@@ -1087,12 +1237,17 @@ public partial class MainWindow : Window
     // ================= 日志 =================
 
     private void BtnLog_Click(object sender, RoutedEventArgs e) =>
-        LogPanel.Visibility = LogPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        ShowLog(LogPanel.Visibility != Visibility.Visible, persist: true);
 
-    private void ShowLog(bool show, bool temp = false)
+    private void ShowLog(bool show, bool temp = false, bool persist = false)
     {
         LogPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        BtnLog.Visibility = temp ? Visibility.Visible : (_settings.ShowLog ? Visibility.Visible : Visibility.Collapsed);
+        BtnLog.Content = show ? "收起日志" : "查看日志";
+        if (persist)
+        {
+            _settings.ShowLog = show;
+            _settings.Save();
+        }
     }
 
     /// <summary>
@@ -1103,6 +1258,7 @@ public partial class MainWindow : Window
     {
         if (_logLines.Count >= MaxLogLines) _logLines.RemoveAt(0);
         _logLines.Add(line);
+        LogEmpty.Visibility = Visibility.Collapsed;
         LogScroller.ScrollToEnd();
     }
 
