@@ -5,7 +5,7 @@
         Title="米家三合一切换器" Height="760" Width="1180"
         MinHeight="660" MinWidth="1000"
         WindowStartupLocation="CenterScreen"
-        WindowStyle="None" ResizeMode="CanResize"
+        WindowStyle="None" ResizeMode="CanResize" Opacity="0"
         Background="#FF0B0D13" StateChanged="Window_StateChanged"
         FontFamily="Microsoft YaHei UI">
 
@@ -121,8 +121,11 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- 内容 -->
-                    <Grid Grid.Row="1" Margin="28,4,28,24">
+                    <!-- 内容。整块包一层，切游戏时做淡入 + 上移过渡 -->
+                    <Grid Grid.Row="1" x:Name="ContentRoot" Margin="28,4,28,24" RenderTransformOrigin="0.5,0">
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="ContentShift" Y="0" />
+                        </Grid.RenderTransform>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -234,8 +237,20 @@
                                     <ItemsControl x:Name="LogList" FontFamily="Consolas" FontSize="{StaticResource FsCaption}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
+                                                <!-- 每行淡入：切换时日志是连续刷出来的，逐行浮现比整块跳变更容易跟上 -->
                                                 <TextBlock Text="{Binding}" Foreground="#FFB9C2D4"
-                                                           LineHeight="17" TextWrapping="Wrap" />
+                                                           LineHeight="17" TextWrapping="Wrap" Opacity="0">
+                                                    <TextBlock.Triggers>
+                                                        <EventTrigger RoutedEvent="TextBlock.Loaded">
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                                     From="0" To="1" Duration="0:0:0.22" />
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </EventTrigger>
+                                                    </TextBlock.Triggers>
+                                                </TextBlock>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>

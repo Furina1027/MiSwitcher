@@ -74,6 +74,11 @@
     <DropShadowEffect x:Key="PopupShadow" BlurRadius="34" ShadowDepth="10" Opacity="0.6" Direction="270" />
     <DropShadowEffect x:Key="CardShadow" BlurRadius="14" ShadowDepth="4" Opacity="0.38" Direction="270" />
 
+    <!-- ====== 通用缓动 ====== -->
+    <CubicEase x:Key="EaseOut" EasingMode="EaseOut" />
+    <CubicEase x:Key="EaseInOut" EasingMode="EaseInOut" />
+    <QuadraticEase x:Key="EaseSoft" EasingMode="EaseOut" />
+
     <!-- ====== 文本 ====== -->
     <Style x:Key="BaseText" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
@@ -143,13 +148,33 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="bd" Property="Opacity" Value="0.92" />
-                            <Setter TargetName="glow" Property="Opacity" Value="0.7" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="Opacity"
+                                                         To="0.94" Duration="0:0:0.16" />
+                                        <!-- 光晕呼吸：悬停时主题色光晕缓慢脉动，引导点击 -->
+                                        <DoubleAnimation Storyboard.TargetName="glow" Storyboard.TargetProperty="Opacity"
+                                                         From="0.45" To="0.85" Duration="0:0:1.1"
+                                                         AutoReverse="True" RepeatBehavior="Forever" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="Opacity"
+                                                         To="1" Duration="0:0:0.2" />
+                                        <DoubleAnimation Storyboard.TargetName="glow" Storyboard.TargetProperty="Opacity"
+                                                         To="0.45" Duration="0:0:0.25" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="bd" Property="RenderTransform">
                                 <Setter.Value>
-                                    <ScaleTransform ScaleX="0.98" ScaleY="0.98" />
+                                    <ScaleTransform ScaleX="0.97" ScaleY="0.97" />
                                 </Setter.Value>
                             </Setter>
                         </Trigger>
@@ -187,13 +212,35 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="bd" Property="Background" Value="{StaticResource CardBgHover}" />
-                            <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource StrokeStrong}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <ColorAnimation Storyboard.TargetName="bd"
+                                                        Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
+                                                        To="#99242836" Duration="0:0:0.18" />
+                                        <ColorAnimation Storyboard.TargetName="bd"
+                                                        Storyboard.TargetProperty="(Border.BorderBrush).(SolidColorBrush.Color)"
+                                                        To="#4DFFFFFF" Duration="0:0:0.18" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <ColorAnimation Storyboard.TargetName="bd"
+                                                        Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)"
+                                                        To="#661A1E28" Duration="0:0:0.22" />
+                                        <ColorAnimation Storyboard.TargetName="bd"
+                                                        Storyboard.TargetProperty="(Border.BorderBrush).(SolidColorBrush.Color)"
+                                                        To="#26FFFFFF" Duration="0:0:0.22" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="bd" Property="RenderTransform">
                                 <Setter.Value>
-                                    <ScaleTransform ScaleX="0.98" ScaleY="0.98" />
+                                    <ScaleTransform ScaleX="0.97" ScaleY="0.97" />
                                 </Setter.Value>
                             </Setter>
                         </Trigger>
@@ -473,7 +520,24 @@
                         <Border Background="{TemplateBinding Background}" CornerRadius="3" />
                         <Border x:Name="PART_Track" />
                         <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}"
-                                CornerRadius="3" HorizontalAlignment="Left" />
+                                CornerRadius="3" HorizontalAlignment="Left">
+                            <Grid ClipToBounds="True">
+                                <!-- 流光带：切换进行中由 MainWindow 驱动循环扫过，
+                                     让「正在干活」比一根静止的条更容易被注意到 -->
+                                <Border Width="90" HorizontalAlignment="Left" Opacity="0.4">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0" />
+                                            <GradientStop Color="#FFFFFFFF" Offset="0.5" />
+                                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="Shine" X="-90" />
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Grid>
+                        </Border>
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>

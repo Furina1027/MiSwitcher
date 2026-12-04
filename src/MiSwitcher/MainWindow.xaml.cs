@@ -126,8 +126,28 @@ public partial class MainWindow : Window
         _games = GameCatalog.Games.Select(g => new GameVm { Def = g, Settings = _settings.Game(g.Id) }).ToList();
         BuildGameButtons();
         var first = _games.FirstOrDefault(g => g.Def.Id == _settings.CurrentGameId) ?? _games[0];
-        SelectGame(first);
+        SelectGame(first, animate: false);
         ShowLog(_settings.ShowLog);
+        Loaded += (_, _) => PlayWindowIntro();
+    }
+
+    /// <summary>窗口启动淡入：XAML 里 Opacity 起手为 0，Loaded 后推到 1，避免开窗时闪一下。</summary>
+    private void PlayWindowIntro()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(260))) { EasingFunction = ease });
+        PlayContentTransition(12);
+    }
+
+    /// <summary>主内容区淡入 + 上移。切游戏、启动时各播一次。</summary>
+    private void PlayContentTransition(double fromY = 14)
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = new Duration(TimeSpan.FromMilliseconds(240));
+        ContentRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0.25, 1, dur) { EasingFunction = ease });
+        ContentShift.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(fromY, 0, dur) { EasingFunction = ease });
     }
 
     // ================= 侧边栏游戏按钮 =================
@@ -182,6 +202,17 @@ public partial class MainWindow : Window
             panel.Children.Add(icon);
             panel.Children.Add(texts);
             panel.Children.Add(badge);
+            // 左侧主题色指示条：选中时从中间向上下展开，比单纯换背景更有「当前项」的指向性
+            var indicator = new Border
+            {
+                Width = 3,
+                Height = 0,
+                CornerRadius = new CornerRadius(2),
+                Background = new SolidColorBrush(accent),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 9, 0),
+            };
+            panel.Children.Insert(0, indicator);
             var bd = new Border
             {
                 Child = panel,
@@ -189,6 +220,7 @@ public partial class MainWindow : Window
                 Padding = new Thickness(11, 10, 11, 10),
                 BorderThickness = new Thickness(1),
                 BorderBrush = Brushes.Transparent,
+                RenderTransformOrigin = new Point(0, 0.5),
             };
             var btn = new Button
             {
@@ -199,15 +231,38 @@ public partial class MainWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(btn, vm.Def.DisplayName);
             btn.Click += (_, _) => SelectGame(vm);
             // 之前侧边栏项完全没有 hover 反馈，鼠标移上去毫无反应
-            btn.MouseEnter += (_, _) => { if (!vm.IsSelected) Tween(bd, SidebarHoverBg, null); };
-            btn.MouseLeave += (_, _) => { if (!vm.IsSelected) Tween(bd, Colors.Transparent, null); };
+            btn.MouseEnter += (_, _) =>
+            {
+                if (vm.IsSelected) return;
+                Tween(bd, SidebarHoverBg, null);
+                Shift(bd, 3);
+            };
+            btn.MouseLeave += (_, _) =>
+            {
+                if (vm.IsSelected) return;
+                Tween(bd, Colors.Transparent, null);
+                Shift(bd, 0);
+            };
             GameList.Children.Add(btn);
-            vm.PropertyChanged += (_, _) => StyleGameButton(bd, badge, vm, accent);
-            StyleGameButton(bd, badge, vm, accent);
+            vm.PropertyChanged += (_, _) => StyleGameButton(bd, badge, indicator, vm, accent);
+            StyleGameButton(bd, badge, indicator, vm, accent);
         }
     }
 
-    private static void StyleGameButton(Border bd, Border badge, GameVm vm, Color accent)
+    /// <summary>元素水平微移（hover 时往右推一点），带缓动。</summary>
+    private static void Shift(UIElement target, double x)
+    {
+        if (target.RenderTransform is not TranslateTransform tt)
+        {
+            tt = new TranslateTransform();
+            target.RenderTransform = tt;
+        }
+        tt.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(x, new Duration(TimeSpan.FromMilliseconds(160)))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    private static void StyleGameButton(Border bd, Border badge, Border indicator, GameVm vm, Color accent)
     {
         if (vm.IsSelected)
         {
@@ -222,12 +277,18 @@ public partial class MainWindow : Window
             badge.Visibility = Visibility.Visible;
             badge.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(160))) { EasingFunction = new QuadraticEase() });
+            indicator.BeginAnimation(HeightProperty,
+                new DoubleAnimation(22, new Duration(TimeSpan.FromMilliseconds(220)))
+                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
         else
         {
             bd.Background = Brushes.Transparent;
             Tween(bd, null, Colors.Transparent);
             badge.Visibility = Visibility.Collapsed;
+            indicator.BeginAnimation(HeightProperty,
+                new DoubleAnimation(0, new Duration(TimeSpan.FromMilliseconds(180)))
+                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
     }
 
@@ -258,7 +319,7 @@ public partial class MainWindow : Window
 
     // ================= 选择游戏 / 主面板 =================
 
-    private void SelectGame(GameVm vm)
+    private void SelectGame(GameVm vm, bool animate = true)
     {
         _current = vm;
         _settings.CurrentGameId = vm.Def.Id;
@@ -285,6 +346,8 @@ public partial class MainWindow : Window
         ApplySkinFile(_settings.SkinFile);
         BuildServerCards();
         RefreshStatus();
+        // 启动那次由 PlayWindowIntro 统一播，这里只管用户主动切换
+        if (animate) PlayContentTransition();
     }
 
     /// <summary>把当前游戏的主题色写进 Application 资源，驱动所有 DynamicResource 引用。</summary>
@@ -369,9 +432,19 @@ public partial class MainWindow : Window
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
 
+            // 底部状态行：明确告诉用户这张卡现在是什么状态、点它会发生什么
+            var hint = new TextBlock
+            {
+                FontSize = (double)FindResource("FsCaption"),
+                Margin = new Thickness(20, 10, 0, 0),
+                Foreground = (Brush)FindResource("TextDim"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+
             var body = new StackPanel();
             body.Children.Add(head);
             body.Children.Add(sub);
+            body.Children.Add(hint);
 
             var bd = new Border
             {
@@ -381,6 +454,7 @@ public partial class MainWindow : Window
                 Background = new SolidColorBrush(CardIdleBg),
                 BorderThickness = new Thickness(1.4),
                 BorderBrush = new SolidColorBrush(CardIdleBorder),
+                RenderTransformOrigin = new Point(0.5, 0.5),
                 // UniformGrid 已把一行三等分，第三张再留 14px 右边距就左 36 / 右 48 不对称
                 Margin = new Thickness(0, 0, i == 2 ? 0 : 12, 0),
             };
@@ -393,25 +467,75 @@ public partial class MainWindow : Window
                 svm.IsTarget = true;
                 UpdateSwitchButton();
             };
-            // hover 只对未选中的卡片生效，选中态的颜色以 IsTarget 为准
-            btn.MouseEnter += (_, _) => { if (!svm.IsTarget) Tween(bd, CardHoverBg, null); };
-            btn.MouseLeave += (_, _) => { if (!svm.IsTarget) Tween(bd, CardIdleBg, null); };
+            // hover：底色过渡 + 整体上浮 + 抬起阴影；只对未选中的卡片生效
+            btn.MouseEnter += (_, _) =>
+            {
+                if (svm.IsTarget) return;
+                Tween(bd, CardHoverBg, Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF));
+                Lift(bd, -3);
+            };
+            btn.MouseLeave += (_, _) =>
+            {
+                if (svm.IsTarget) return;
+                Tween(bd, CardIdleBg, CardIdleBorder);
+                Lift(bd, 0);
+            };
             ServerCards.Children.Add(btn);
-            svm.PropertyChanged += (_, _) => StyleServerCard(bd, dot, curBadge, svm, accent);
-            StyleServerCard(bd, dot, curBadge, svm, accent);
+            svm.PropertyChanged += (_, _) => StyleServerCard(bd, dot, curBadge, hint, svm, accent);
+            StyleServerCard(bd, dot, curBadge, hint, svm, accent);
         }
         // 只保留当前游戏的卡片：旧游戏的卡片不再被引用，也就不会被误判为「当前/目标」
         _cards.Clear();
         _cards.AddRange(cards);
     }
 
-    private static void StyleServerCard(Border bd, Border dot, Border curBadge, ServerCardVm svm, Color accent)
+    /// <summary>卡片上浮/回落。带阴影一起淡入，卡片「浮起来」的层次感主要靠这个。</summary>
+    private static void Lift(Border target, double y)
+    {
+        if (target.RenderTransform is not TranslateTransform tt)
+        {
+            tt = new TranslateTransform();
+            target.RenderTransform = tt;
+        }
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = new Duration(TimeSpan.FromMilliseconds(180));
+        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(y, dur) { EasingFunction = ease });
+
+        if (y < 0)
+        {
+            target.Effect = new DropShadowEffect
+            {
+                BlurRadius = 18,
+                ShadowDepth = 6,
+                Opacity = 0,
+                Direction = 270,
+            };
+            target.Effect.BeginAnimation(DropShadowEffect.OpacityProperty,
+                new DoubleAnimation(0.45, dur) { EasingFunction = ease });
+        }
+        else if (target.Effect is DropShadowEffect fx)
+        {
+            fx.BeginAnimation(DropShadowEffect.OpacityProperty,
+                new DoubleAnimation(0, dur) { EasingFunction = ease });
+        }
+    }
+
+    private static void StyleServerCard(Border bd, Border dot, Border curBadge, TextBlock hint,
+        ServerCardVm svm, Color accent)
     {
         if (svm.IsTarget)
+        {
             Tween(bd, CardActiveBg, accent, dot, accent, accent);
+            hint.Text = svm.IsCurrent ? "当前所在服务器" : "已选定 · 点击「切换」执行";
+            hint.Foreground = new SolidColorBrush(accent);
+        }
         else
+        {
             // 圆点底色也要退回透明，否则取消选中后圆点还是实心的
             Tween(bd, CardIdleBg, CardIdleBorder, dot, Colors.Transparent, DotIdleBorder);
+            hint.Text = svm.IsCurrent ? "当前所在服务器" : "点击选择";
+            hint.Foreground = (Brush)Application.Current.FindResource("TextDim");
+        }
         curBadge.Visibility = svm.IsCurrent ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -528,6 +652,7 @@ public partial class MainWindow : Window
         BtnCancel.IsEnabled = true;
         Progress.Visibility = Visibility.Visible;
         Progress.Value = 0;
+        SetProgressShine(true);
         _logLines.Clear();
         LogEmpty.Visibility = Visibility.Visible;
         ShowLog(true, temp: true);
@@ -563,6 +688,7 @@ public partial class MainWindow : Window
         var cancelled = result.Message.StartsWith("已取消");
         Progress.Value = result.Success ? 100 : 0;
         Progress.Visibility = result.Success ? Visibility.Visible : Visibility.Collapsed;
+        SetProgressShine(false);
         SetStage(result.Message, error: !result.Success && !cancelled);
 
         cts.Dispose();
@@ -677,6 +803,8 @@ public partial class MainWindow : Window
             if (!sliderReady) return;   // 仅用户拖动时保存
             _settings.SkinOpacity = slider.Value;
             opVal.Text = slider.Value.ToString("P0");
+            // 淡入动画是 HoldEnd，不清掉的话这里赋值会被动画结果压住
+            SkinImage.BeginAnimation(OpacityProperty, null);
             SkinImage.Opacity = slider.Value;
             _settings.Save();
         };
@@ -822,6 +950,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
         {
             SkinImage.Opacity = 1.0;
+            SkinImage.BeginAnimation(OpacityProperty, null);   // 清掉淡入动画的 HoldEnd，否则赋值不生效
             // 无皮肤：使用当前游戏主题色的深色渐变
             var accent = ParseColor(_current.Def.Accent);
             var deep = ParseColor(_current.Def.AccentDeep);
@@ -847,10 +976,38 @@ public partial class MainWindow : Window
             {
                 SkinImage.Source = frame;
             }
+            // 换皮肤时新图淡入，避免整屏硬切
+            FadeInSkin();
         }
         catch
         {
             SkinImage.Source = null;
+        }
+    }
+
+    /// <summary>皮肤图淡入：只在真正换了图时播，避免每次切游戏都闪一下。</summary>
+    private void FadeInSkin()
+    {
+        var target = Math.Clamp(_settings.SkinOpacity, 0.3, 1.0);
+        SkinImage.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0, target, new Duration(TimeSpan.FromMilliseconds(320)))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    /// <summary>进度条流光开关：切换进行中循环扫过，结束后停掉。</summary>
+    private void SetProgressShine(bool on)
+    {
+        if (Progress.Template?.FindName("Shine", Progress) is not TranslateTransform shine) return;
+        if (on)
+        {
+            shine.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(-90, 520, new Duration(TimeSpan.FromMilliseconds(1100)))
+                { RepeatBehavior = RepeatBehavior.Forever });
+        }
+        else
+        {
+            shine.BeginAnimation(TranslateTransform.XProperty, null);
+            shine.X = -90;
         }
     }
 
