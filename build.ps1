@@ -3,7 +3,9 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
-$props = [xml](Get-Content "$root\src\Directory.Build.props")
+# -Raw + -Encoding UTF8：这个文件是 UTF-8 无 BOM，Windows PowerShell 5.1 会按 ANSI 解码，
+# 中文注释变成非法字节后 XML 结构会错位（报「开始标记 ProductName 与结束标记 PropertyGroup 不匹配」）
+$props = [xml](Get-Content "$root\src\Directory.Build.props" -Raw -Encoding UTF8)
 $version = $props.Project.PropertyGroup.Version
 if ([string]::IsNullOrWhiteSpace($version)) { throw 'src\Directory.Build.props 里没读到 Version' }
 Write-Host "版本：$version"
