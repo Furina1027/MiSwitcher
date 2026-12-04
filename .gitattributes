@@ -1,1 +1,8 @@
-assets/替换包内置/BLPlatform64/BLWebbrowser/libcef.dll filter=lfs diff=lfs merge=lfs -text
+# B服组件体积大（libcef.dll 112MB、icudtl.dat 10MB 等），全部交给 Git LFS，
+# 否则每个 clone 都要拖上百 MB 的历史 blob。
+assets/替换包内置/**/*.dll filter=lfs diff=lfs merge=lfs -text
+assets/替换包内置/**/*.exe filter=lfs diff=lfs merge=lfs -text
+assets/替换包内置/**/*.pak filter=lfs diff=lfs merge=lfs -text
+assets/替换包内置/**/*.dat filter=lfs diff=lfs merge=lfs -text
+assets/替换包内置/**/*.bin filter=lfs diff=lfs merge=lfs -text
+assets/背景图/*.png filter=lfs diff=lfs merge=lfs -text

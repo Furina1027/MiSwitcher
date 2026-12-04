@@ -16,6 +16,15 @@ public sealed class ServerInfo
     public string Cps { get; init; } = "";       // config.ini [general] cps（写入值）
     public string[] CpsAliases { get; init; } = Array.Empty<string>(); // 识别用（小写）
 
+    /// <summary>面向用户的登录渠道说明（服务器卡片副标题）。cps 是写进 config.ini 的内部值，不该直接露给用户。</summary>
+    public string LoginDesc => Kind switch
+    {
+        ServerKind.Official => "米哈游账号登录",
+        ServerKind.Bilibili => "哔哩哔哩账号登录",
+        ServerKind.International => "HoYoverse 账号登录",
+        _ => "",
+    };
+
     public override string ToString() => Name;
 }
 

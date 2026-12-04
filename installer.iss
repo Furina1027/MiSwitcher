@@ -3,7 +3,11 @@
 ; 也可手动：先 dotnet publish（见 build.ps1），把 exe 放入 publish\ 后运行 ISCC installer.iss
 
 #define MyAppName "米家三合一切换器"
-#define MyAppVersion "1.0.0"
+; 版本由 build.ps1 从 src\Directory.Build.props 读取后以 /DMyAppVersion= 传入；
+; 直接用 ISCC 编译时（不经过脚本）走这里的兜底值。
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppExeName "米家三合一切换器.exe"
 
 [Setup]
@@ -45,7 +49,9 @@ Source: "publish\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 ; 安装包仅内置芙芙背景，其余背景图可自行放入 {app}\背景图
 Source: "assets\背景图\芙芙·当前背景.png"; DestDir: "{app}\背景图"; Flags: ignoreversion
-; B服组件：PCGameSDK.dll 三游戏共用同一份，分别复制到三个游戏目录；登录框按游戏各自内置
+; B服组件：PCGameSDK.dll 三游戏共用同一份，分别复制到三个游戏目录；
+; 登录框 BLPlatform64 同样通用，只在 资源替换包\ 根放一份 —— SwitchEngine 会按
+; <资源替换包>\BLPlatform64 这个路径去找，不要改这里的落点。
 Source: "assets\替换包内置\*"; DestDir: "{app}\资源替换包"; Excludes: "PCGameSDK.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "assets\替换包内置\PCGameSDK.dll"; DestDir: "{app}\资源替换包\原神"; Flags: ignoreversion
 Source: "assets\替换包内置\PCGameSDK.dll"; DestDir: "{app}\资源替换包\星穹铁道"; Flags: ignoreversion

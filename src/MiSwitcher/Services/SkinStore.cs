@@ -63,10 +63,19 @@ public static class SkinStore
             .ToList();
     }
 
+    // 缩略图缓存：每次打开皮肤弹窗都重新解码全部图片（含 GIF）会明显卡顿
+    private static readonly Dictionary<string, (DateTime MTime, BitmapSource? Thumb)> ThumbCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public static BitmapSource? LoadThumb(string file)
     {
         try
         {
+            var mtime = File.GetLastWriteTimeUtc(file);
+            lock (ThumbCache)
+                if (ThumbCache.TryGetValue(file, out var hit) && hit.MTime == mtime)
+                    return hit.Thumb;
+
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.DecodePixelWidth = 320;
@@ -74,6 +83,8 @@ public static class SkinStore
             bmp.UriSource = new Uri(file);
             bmp.EndInit();
             bmp.Freeze();
+
+            lock (ThumbCache) ThumbCache[file] = (mtime, bmp);
             return bmp;
         }
         catch

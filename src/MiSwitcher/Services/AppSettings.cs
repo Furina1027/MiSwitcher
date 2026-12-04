@@ -50,12 +50,21 @@ public sealed class AppSettings
 
     public void Save()
     {
-        var json = JsonSerializer.Serialize(this, new JsonSerializerOptions
+        try
         {
-            WriteIndented = true,
-            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        });
-        File.WriteAllText(FilePath, json);
+            var json = JsonSerializer.Serialize(this, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            });
+            File.WriteAllText(FilePath, json);
+        }
+        catch (Exception ex)
+        {
+            // 写不进去不该让程序崩（安装目录只读 / 杀软拦截 / 权限不足）。
+            // SelectGame 每次都存盘，这里抛出会直接顶到全局异常处理弹框。
+            AppLog.Write("保存配置失败：" + ex.Message);
+        }
     }
 
     public GameSettings Game(string id)

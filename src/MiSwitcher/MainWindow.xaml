@@ -6,14 +6,17 @@
         MinHeight="640" MinWidth="980"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="CanResize"
-        Background="Transparent" FontFamily="Microsoft YaHei UI">
+        Background="#FF0E1016" StateChanged="Window_StateChanged"
+        FontFamily="Microsoft YaHei UI">
 
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0"
                       CornerRadius="0" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
-    <Border CornerRadius="8" Background="#FF0E1016" BorderBrush="#2EFFFFFF" BorderThickness="1"
+    <!-- Background 与窗口同色：无 AllowsTransparency 时圆角外露出的是窗口底色，
+         设成同色就不会在四角出现黑边（Win11 走 DWM 圆角，Win10 也不穿帮） -->
+    <Border x:Name="RootBorder" CornerRadius="8" Background="#FF0E1016" BorderBrush="#2EFFFFFF" BorderThickness="1"
             ClipToBounds="True">
         <Grid>
             <!-- ============ 全窗口皮肤背景层（侧边栏/标题栏之下） ============ -->
@@ -108,7 +111,10 @@
                             <Button Style="{StaticResource IconButton}" Click="BtnMin_Click" ToolTip="最小化">
                                 <TextBlock Style="{StaticResource GlyphText}" Text="&#xE921;" FontSize="11" />
                             </Button>
-                            <Button Style="{StaticResource IconButton}" Click="BtnClose_Click" ToolTip="关闭">
+                            <Button Style="{StaticResource IconButton}" Click="BtnMax_Click" ToolTip="最大化 / 还原">
+                                <TextBlock x:Name="BtnMaxIcon" Style="{StaticResource GlyphText}" Text="&#xE922;" FontSize="11" />
+                            </Button>
+                            <Button Style="{StaticResource CloseButton}" Click="BtnClose_Click" ToolTip="关闭">
                                 <TextBlock Style="{StaticResource GlyphText}" Text="&#xE8BB;" FontSize="11" />
                             </Button>
                         </StackPanel>
@@ -135,16 +141,15 @@
                                            Effect="{StaticResource TextShadow}" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="2,10,0,0">
-                                <Border x:Name="ChipCurrent" CornerRadius="6" Padding="10,4" Background="#33E8B45A">
+                                <Border x:Name="ChipCurrent" Style="{StaticResource ChipBorder}"
+                                        Margin="0" Background="#33E8B45A" BorderThickness="0">
                                     <TextBlock x:Name="ChipCurrentText" Text="当前：检测中" FontSize="12" Foreground="#FFE8B45A" />
                                 </Border>
-                                <Border CornerRadius="6" Padding="10,4" Background="{StaticResource CardBg}" Margin="8,0,0,0"
-                                        BorderBrush="{StaticResource Stroke}" BorderThickness="1">
-                                    <TextBlock x:Name="ChipGameVersion" Text="游戏版本 -" FontSize="12" Foreground="{StaticResource TextDim}" />
+                                <Border Style="{StaticResource ChipBorder}">
+                                    <TextBlock x:Name="ChipGameVersion" Style="{StaticResource ChipText}" Text="游戏版本 -" />
                                 </Border>
-                                <Border CornerRadius="6" Padding="10,4" Background="{StaticResource CardBg}" Margin="8,0,0,0"
-                                        BorderBrush="{StaticResource Stroke}" BorderThickness="1">
-                                    <TextBlock x:Name="ChipPackVersion" Text="替换包 -" FontSize="12" Foreground="{StaticResource TextDim}" />
+                                <Border Style="{StaticResource ChipBorder}">
+                                    <TextBlock x:Name="ChipPackVersion" Style="{StaticResource ChipText}" Text="替换包 -" />
                                 </Border>
                             </StackPanel>
                         </StackPanel>
@@ -157,37 +162,21 @@
 
                         <!-- 操作区 -->
                         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="2,24,0,0">
-                            <Button x:Name="BtnSwitch" Click="BtnSwitch_Click" Cursor="Hand" IsEnabled="False"
-                                    Content="一键切换" FontSize="15" FontWeight="Bold" Foreground="#FF161208"
-                                    Padding="30,13">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border x:Name="bd" CornerRadius="12" Padding="{TemplateBinding Padding}"
-                                                Background="{TemplateBinding Background}">
-                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                              TextBlock.FontSize="{TemplateBinding FontSize}"
-                                                              TextBlock.FontWeight="{TemplateBinding FontWeight}"
-                                                              TextBlock.Foreground="{TemplateBinding Foreground}" />
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="bd" Property="Opacity" Value="0.9" />
-                                            </Trigger>
-                                            <Trigger Property="IsPressed" Value="True">
-                                                <Setter TargetName="bd" Property="Opacity" Value="0.75" />
-                                            </Trigger>
-                                            <Trigger Property="IsEnabled" Value="False">
-                                                <Setter TargetName="bd" Property="Opacity" Value="0.35" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Button.Template>
-                            </Button>
+                            <Button x:Name="BtnSwitch" Style="{StaticResource AccentButton}"
+                                    Click="BtnSwitch_Click" IsEnabled="False" Content="一键切换" />
                             <Button x:Name="BtnLaunch" Style="{StaticResource GlassButton}" Margin="14,0,0,0"
                                     FontSize="13.5" Click="BtnLaunch_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Style="{StaticResource GlyphText}" Text="&#xE768;" FontSize="14" VerticalAlignment="Center" />
                                     <TextBlock Text="  启动游戏" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="BtnCancel" Style="{StaticResource GlassButton}" Margin="10,0,0,0"
+                                    FontSize="13.5" Click="BtnCancel_Click" Visibility="Collapsed"
+                                    ToolTip="中断本次切换（已复制的文件保持原样）">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource GlyphText}" Text="&#xE711;" FontSize="14" VerticalAlignment="Center" />
+                                    <TextBlock Text="  取消切换" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                             <Button x:Name="BtnOpenDir" Style="{StaticResource GlassButton}" Margin="10,0,0,0"
@@ -209,7 +198,7 @@
                         <!-- 进度与日志 -->
                         <StackPanel Grid.Row="3" Margin="2,22,0,0">
                             <ProgressBar x:Name="Progress" Style="{StaticResource SlimProgress}" Minimum="0" Maximum="100"
-                                         Value="0" Visibility="Collapsed" x:FieldModifier="public" />
+                                         Value="0" Visibility="Collapsed" />
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <TextBlock x:Name="StageText" Text="" FontSize="12" Foreground="{StaticResource TextPrimary}" Effect="{StaticResource TextShadow}" />
                                 <Button x:Name="BtnLog" Style="{StaticResource IconButton}" Width="70" Height="22"
@@ -222,9 +211,15 @@
                         <Border Grid.Row="4" x:Name="LogPanel" CornerRadius="10" Background="#E614161E"
                                 BorderBrush="{StaticResource Stroke}" BorderThickness="1" Margin="2,14,0,0"
                                 Visibility="Collapsed">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="10,8">
-                                <TextBlock x:Name="LogText" FontFamily="Consolas" FontSize="11.5"
-                                           Foreground="#FFB9C2D4" LineHeight="17" TextWrapping="Wrap" />
+                            <ScrollViewer x:Name="LogScroller" VerticalScrollBarVisibility="Auto" Margin="10,8">
+                                <ItemsControl x:Name="LogList" FontFamily="Consolas" FontSize="11.5">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" Foreground="#FFB9C2D4"
+                                                       LineHeight="17" TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </ScrollViewer>
                         </Border>
                     </Grid>
@@ -234,6 +229,7 @@
             <!-- 弹层容器（皮肤 / 设置 / 确认框） -->
             <Grid x:Name="Overlay" Visibility="Collapsed">
                 <Rectangle Fill="#99000000" MouseDown="OverlayBg_MouseDown" />
+                <!-- Width 与 MainWindow.PopupWidth 常量一致（皮肤卡片三列布局按它算宽度） -->
                 <Border x:Name="PopupHost" Width="660" MinHeight="180" MaxHeight="640" CornerRadius="16"
                         Background="#FF171A23" BorderBrush="#33FFFFFF" BorderThickness="1"
                         HorizontalAlignment="Center" VerticalAlignment="Center">

@@ -15,10 +15,22 @@ public static class AppLayout
             if (_base != null) return _base;
             // 注意：BaseDirectory 带尾部反斜杠时，DirectoryInfo.FullName 会保留，
             // 而 Directory.GetParent 对带尾斜杠的路径会把末段当文件名返回原目录 —— 必须先裁掉
-            var dir = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd('\\', '/'));
-            while (dir != null && dir.Name != "米家三合一切换器")
-                dir = dir.Parent;
-            _base = (dir?.FullName ?? AppContext.BaseDirectory).TrimEnd('\\', '/');
+            var start = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd('\\', '/'));
+            // 不能靠目录名定位：安装向导允许用户把目标文件夹改成任意名字，
+            // 一旦改了名字就会静默回退到程序目录，背景图/资源替换包全找不到。
+            // 改为按内容特征向上探测（最多 8 层，避免一路扫到盘符根）。
+            var dir = start;
+            for (var i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "资源替换包")) ||
+                    Directory.Exists(Path.Combine(dir.FullName, "背景图")) ||
+                    File.Exists(Path.Combine(dir.FullName, "米家三合一切换器.exe")))
+                {
+                    _base = dir.FullName.TrimEnd('\\', '/');
+                    return _base;
+                }
+            }
+            _base = start.FullName.TrimEnd('\\', '/');
             return _base;
         }
     }

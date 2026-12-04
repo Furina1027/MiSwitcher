@@ -1,6 +1,12 @@
 ﻿# 一键构建：dotnet publish -> 复制 exe -> Inno Setup 编译安装包
+# 版本号来自 src\Directory.Build.props（唯一来源），这里读出来传给 ISCC
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+
+$props = [xml](Get-Content "$root\src\Directory.Build.props")
+$version = $props.Project.PropertyGroup.Version
+if ([string]::IsNullOrWhiteSpace($version)) { throw 'src\Directory.Build.props 里没读到 Version' }
+Write-Host "版本：$version"
 
 Push-Location "$root\src\MiSwitcher"
 dotnet publish -c Release -r win-x64 --self-contained true `
@@ -11,9 +17,17 @@ Pop-Location
 New-Item -ItemType Directory -Force "$root\publish" | Out-Null
 Copy-Item "$root\src\MiSwitcher\bin\Release\net9.0-windows\win-x64\publish\米家三合一切换器.exe" "$root\publish\" -Force
 
-$iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-& $iscc "$root\installer.iss"
+# Inno Setup 位置：优先 $env:ISCC，其次常见的三处安装路径
+$iscc = @(
+    $env:ISCC,
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $iscc) { throw '没找到 Inno Setup，请设置 $env:ISCC 指向 ISCC.exe' }
+Write-Host "ISCC：$iscc"
+& $iscc "/DMyAppVersion=$version" "$root\installer.iss"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host ''
-Write-Host "安装包输出：$root\安装包"
+Write-Host "安装包输出：$root\安装包  (MiSwitcher-Setup-$version.exe)"

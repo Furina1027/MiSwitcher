@@ -19,6 +19,12 @@
   python tools/gen_pack.py --dry-run              # 只打印差异清单不下载
   python tools/gen_pack.py --side cn|intl|both    # 只生成某一侧, 默认 both
   python tools/gen_pack.py --cn-snapshot          # CN 用本地历史快照(免联网凭据)
+  python tools/gen_pack.py --no-proxy             # 强制直连(忽略 HTTP_PROXY 等环境变量)
+  python tools/gen_pack.py --proxy http://127.0.0.1:7897   # 显式指定代理
+
+网络说明: urllib 默认会读 HTTP_PROXY/HTTPS_PROXY 环境变量。若这些变量指向一个连不通
+的代理(典型症状: SSL EOF / Connection refused / 长时间无响应), 用 --no-proxy 强制直连,
+或用 --proxy 指到真正可用的端口。
 
 输出位置自动定位: 安装包自带本脚本于 <安装目录>\\tools\\，默认直接写入切换器正在使用的
 替换包位置 —— 优先取安装目录 config.json 中各游戏配置的 PackPath（含自定义位置），
@@ -31,16 +37,18 @@ import hashlib
 import io
 import json
 import re
-import shutil
 import sys
-import threading
 import time
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import zstandard
+try:
+    import zstandard
+except ImportError:  # pragma: no cover - 缺依赖时给一条能照做的提示，而不是 traceback
+    sys.exit('缺少依赖 zstandard，请先执行：pip install zstandard\n'
+             '（manifest 与 chunk 都是 zstd 压缩，Python 3.13 以下标准库没有实现）')
 
 PKG_REPO = None                                           # 本地历史快照仓库(--cn-snapshot 时用 --pkg-repo 传入)
 APP_ID = '{8E7A21C4-5F2B-4C6E-9A3D-1B0C7F5E4D21}_is1'      # 切换器 Inno 卸载注册表键
@@ -91,6 +99,9 @@ GAMES = {
 
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36'
 
+# 单个文件内部并发下载的 chunk 数。文件级不再并发（见 generate 里的说明）。
+CHUNK_WORKERS = 8
+
 
 def log(msg: str) -> None:
     print(time.strftime('%H:%M:%S ') + msg, flush=True)
@@ -98,13 +109,30 @@ def log(msg: str) -> None:
 
 # ============ HTTP（标准库实现，带重试与可选校验） ============
 
+_opener = None
+
+
+def init_http(proxy: str | None, no_proxy: bool) -> None:
+    """代理显式化。urllib 默认读 HTTP_PROXY/HTTPS_PROXY 环境变量，
+    而 Windows 系统代理或某些沙箱代理常常连不通目标站（症状是 SSL EOF / 超时），
+    所以提供 --no-proxy 直连与 --proxy 显式指定两条路。"""
+    global _opener
+    if no_proxy:
+        handlers = [urllib.request.ProxyHandler({})]
+    elif proxy:
+        handlers = [urllib.request.ProxyHandler({'http': proxy, 'https': proxy})]
+    else:
+        handlers = []      # 跟随环境变量（原行为）
+    _opener = urllib.request.build_opener(*handlers)
+
+
 def http_get(url: str, tries: int = 5, timeout: int = 60,
              expect_size: int | None = None, expect_md5: str | None = None) -> bytes:
     last: Exception | None = None
     for attempt in range(1, tries + 1):
         try:
             req = urllib.request.Request(url, headers={'User-Agent': UA})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _opener.open(req, timeout=timeout) as resp:
                 data = resp.read()
             if expect_size is not None and len(data) != expect_size:
                 raise RuntimeError(f'大小不匹配: 期望 {expect_size}, 实际 {len(data)}')
@@ -124,7 +152,8 @@ def http_get_json(url: str, params: dict | None = None) -> dict:
 
 
 def md5_hex(data: bytes) -> str:
-    return hashlib.md5(data).hexdigest()
+    # usedforsecurity=False：FIPS 策略开启的机器上 hashlib.md5 会直接抛异常
+    return hashlib.md5(data, usedforsecurity=False).hexdigest()
 
 
 def zstd_decompress(data: bytes) -> bytes:
@@ -308,7 +337,7 @@ def file_matches(path: Path, fe: dict) -> bool:
         return False
     if not fe['md5']:
         return True
-    h = hashlib.md5()
+    h = hashlib.md5(usedforsecurity=False)
     with open(path, 'rb') as f:
         for chunk in iter(lambda: f.read(1 << 20), b''):
             h.update(chunk)
@@ -328,29 +357,46 @@ def download_chunk(prefix: str, suffix: str, chunk: dict) -> bytes:
 
 
 def download_file(fe: dict, prefix: str, suffix: str, out_dir: Path) -> bool:
-    """下载一个文件的全部 chunk、按偏移合并、校验 MD5 后落盘。"""
+    """下载一个文件的全部 chunk，按偏移顺序流式写入 .part，校验通过后 rename 到位。
+
+    旧实现先把整个文件读进 bytearray 再落盘，大文件（几百 MB 起）会瞬间吃掉数倍于
+    文件大小的常驻内存。改成「分批并发下载 + 顺序写入」后，内存占用只与批次大小
+    （CHUNK_WORKERS 个 chunk）有关，与文件大小无关；中途失败也只留下一个 .part。
+    """
     if fe['is_folder'] or not fe['chunks']:
         return True
-    parts: list[tuple[int, bytes]] = []
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(download_chunk, prefix, suffix, c): c for c in fe['chunks']}
-        for future in as_completed(futures):
-            try:
-                parts.append((futures[future]['offset'], future.result()))
-            except Exception as exc:  # noqa: BLE001
-                log(f'    ✗ chunk 失败 {futures[future]["id"]}: {exc}')
-                return False
-    parts.sort(key=lambda p: p[0])
-    buf = bytearray(fe['size'])
-    for offset, data in parts:
-        buf[offset:offset + len(data)] = data
-    if fe['md5'] and md5_hex(bytes(buf)).lower() != fe['md5'].lower():
-        log(f'    ✗ 重组后 MD5 不匹配: {fe["file"]}')
-        return False
+
     out = out_dir / fe['file']
+    tmp = out.with_name(out.name + '.part')
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(bytes(buf))
-    return True
+    chunks = sorted(fe['chunks'], key=lambda c: c['offset'])
+    digest = hashlib.md5(usedforsecurity=False) if fe['md5'] else None
+    written = 0
+
+    try:
+        with open(tmp, 'wb') as f, ThreadPoolExecutor(max_workers=CHUNK_WORKERS) as pool:
+            for start in range(0, len(chunks), CHUNK_WORKERS):
+                batch = chunks[start:start + CHUNK_WORKERS]
+                for c, data in zip(batch, pool.map(lambda c: download_chunk(prefix, suffix, c), batch)):
+                    if f.tell() != c['offset']:
+                        f.seek(c['offset'])
+                    f.write(data)
+                    written += len(data)
+                    if digest:
+                        digest.update(data)
+        if fe['size'] and written != fe['size']:
+            raise RuntimeError(f'写入大小不匹配: 期望 {fe["size"]}, 实际 {written}')
+        if digest and digest.hexdigest().lower() != fe['md5'].lower():
+            raise RuntimeError('重组后 MD5 不匹配')
+        tmp.replace(out)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log(f'    ✗ {fe["file"]}: {exc}')
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
 
 
 # ============ 生成主流程 ============
@@ -406,13 +452,16 @@ def generate(game: str, cfg: dict, out_root: Path, side: str, dry: bool, cn_snap
 
         def is_protected(rel: str) -> bool:
             """不受清理影响的既有内容（chunk 拿不到、由采集或旧包提供）。"""
-            r = rel.lower()
-            if any(part == 'persistent' for part in r.split('/')):
+            parts = rel.lower().split('/')
+            if 'persistent' in parts:
                 return True  # 「采集 Persistent」收集的热更
-            parts = r.split('/')
-            # StreamingAssets 顶层的小版本标记（*_revision / *_version 等，驱动客户端自愈 .blk）
-            if len(parts) == 3 and parts[-2] == 'streamingassets' and not parts[-1].endswith('.blk'):
-                return True
+            # StreamingAssets 顶层的小版本标记（*_revision / *_version 等，驱动客户端自愈 .blk）。
+            # 原判断用 len(parts) == 3 卡死的目录深度，镜像布局一变就失效；
+            # 改成定位 streamingassets 段再看它下面是不是直接就是文件。
+            if 'streamingassets' in parts:
+                i = parts.index('streamingassets')
+                if i + 1 == len(parts) - 1 and not parts[-1].endswith('.blk'):
+                    return True
             return False
 
         # 断点续传：已存在且大小/MD5 与清单一致的文件直接跳过
@@ -436,26 +485,20 @@ def generate(game: str, cfg: dict, out_root: Path, side: str, dry: bool, cn_snap
         if todo:
             ok = fail = 0
             done_bytes = 0
-            lock = threading.Lock()
-
-            def run_one(rec):
-                nonlocal ok, fail, done_bytes
+            # 文件级串行 + chunk 级并发。原来外层再套一个文件级线程池，内层任务会排在
+            # 外层任务后面，线程占满时两边互相等待（嵌套池死锁），整体并发度也失控；
+            # chunk 级 8 并发已经能吃满带宽，没必要叠。
+            for rec in sorted(todo, key=lambda x: -x[0]['size']):
                 fe, prefix, suffix = rec
                 good = download_file(fe, prefix, suffix, dest)
-                with lock:
-                    done_bytes += fe['size']
-                    if good:
-                        ok += 1
-                    else:
-                        fail += 1
-                    log(f'  [{ok + fail}/{len(todo)}] {done_bytes / 1048576:.0f}/{todo_bytes / 1048576:.0f} MB '
-                        f'{"✓" if good else "✗"} {fe["file"]}')
-                return good
-
-            # 跨文件并行（每文件内部另有 8 个 chunk 并发），失败文件可重跑本命令自动续传
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                results = list(pool.map(run_one, sorted(todo, key=lambda x: -x[0]['size'])))
-            if all(results):
+                done_bytes += fe['size']
+                if good:
+                    ok += 1
+                else:
+                    fail += 1
+                log(f'  [{ok + fail}/{len(todo)}] {done_bytes / 1048576:.0f}/{todo_bytes / 1048576:.0f} MB '
+                    f'{"✓" if good else "✗"} {fe["file"]}')
+            if fail == 0:
                 log(f'[{mirror}] 完成: {ok} 个文件 (跳过已有 {skipped})')
             else:
                 all_ok = False
@@ -465,7 +508,8 @@ def generate(game: str, cfg: dict, out_root: Path, side: str, dry: bool, cn_snap
 
     if not dry and side in ('cn', 'both'):
         ini = out_root / cfg['dir'] / '版本号.ini'
-        ini.write_bytes(('[配置]\r\n替换包版本号=' + cn_tag + '\r\n').encode('gbk'))
+        # UTF-8 写入（读取端兼容 UTF-8 与旧 GBK 包）；早期版本用 gbk，历史包仍可读
+        ini.write_bytes(('[配置]\r\n替换包版本号=' + cn_tag + '\r\n').encode('utf-8'))
         log(f'版本号.ini -> {cn_tag}')
     return all_ok
 
@@ -480,7 +524,13 @@ def main() -> int:
     ap.add_argument('--cn-snapshot', action='store_true', help='CN 使用本地历史快照免凭据')
     ap.add_argument('--pkg-repo', type=Path, default=None,
                     help='本地历史快照仓库路径（--cn-snapshot 时必填）')
+    ap.add_argument('--proxy', default=None,
+                    help='显式指定代理，如 http://127.0.0.1:7897（不指定则跟随环境变量）')
+    ap.add_argument('--no-proxy', action='store_true',
+                    help='强制直连，忽略 HTTP_PROXY/HTTPS_PROXY 等环境变量')
     args = ap.parse_args()
+
+    init_http(args.proxy, args.no_proxy)
 
     games = [g.strip() for g in args.games.split(',') if g.strip() in GAMES]
     if not games:

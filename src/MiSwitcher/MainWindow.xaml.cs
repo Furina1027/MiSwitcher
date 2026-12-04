@@ -1,12 +1,15 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using MiSwitcher.Models;
 using MiSwitcher.Services;
@@ -18,7 +21,17 @@ public sealed class GameVm : INotifyPropertyChanged
 {
     public GameDefinition Def { get; init; } = null!;
     public GameSettings Settings { get; init; } = null!;
-    public bool IsSelected { get => _sel; set { _sel = value; PropertyChanged?.Invoke(this, new(nameof(IsSelected))); } }
+    public bool IsSelected
+    {
+        get => _sel;
+        set
+        {
+            // 等值判断：SelectGame 会给全部游戏赋值，不去重就等于每次都重建渐变画刷
+            if (_sel == value) return;
+            _sel = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsSelected)));
+        }
+    }
     private bool _sel;
     public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -26,17 +39,39 @@ public sealed class GameVm : INotifyPropertyChanged
 public sealed class ServerCardVm : INotifyPropertyChanged
 {
     public ServerInfo Info { get; init; } = null!;
-    public bool IsCurrent { get => _cur; set { _cur = value; PropertyChanged?.Invoke(this, new(nameof(IsCurrent))); } }
-    public bool IsTarget { get => _tgt; set { _tgt = value; PropertyChanged?.Invoke(this, new(nameof(IsTarget))); } }
+    public bool IsCurrent
+    {
+        get => _cur;
+        set { if (_cur == value) return; _cur = value; PropertyChanged?.Invoke(this, new(nameof(IsCurrent))); }
+    }
+    public bool IsTarget
+    {
+        get => _tgt;
+        set { if (_tgt == value) return; _tgt = value; PropertyChanged?.Invoke(this, new(nameof(IsTarget))); }
+    }
     private bool _cur, _tgt;
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 public partial class MainWindow : Window
 {
+    /// <summary>与 XAML 中 PopupHost 的 Width 保持一致，皮肤卡片三列排布要拿它算宽度。</summary>
+    private const double PopupWidth = 660;
+    /// <summary>界面最多保留的日志行数，避免长任务把内存和渲染拖垮。</summary>
+    private const int MaxLogLines = 1000;
+
+    // 卡片三态配色。抽成常量是为了给 Tween 一个明确的起点（原来选中/hover 全是瞬变）
+    private static readonly Color CardIdleBg = Color.FromArgb(0x8C, 0x18, 0x1B, 0x25);
+    private static readonly Color CardHoverBg = Color.FromArgb(0xA6, 0x1E, 0x22, 0x30);
+    private static readonly Color CardActiveBg = Color.FromArgb(0xAA, 0x1E, 0x22, 0x30);
+    private static readonly Color CardIdleBorder = Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF);
+    private static readonly Color DotIdleBorder = Color.FromArgb(0x77, 0xFF, 0xFF, 0xFF);
+
     private readonly AppSettings _settings;
     private readonly List<GameVm> _games;
-    private readonly Dictionary<string, List<ServerCardVm>> _serverCards = new();
+    /// <summary>仅当前游戏的服务器卡片。之前按 gameId 存字典，遍历时会连旧游戏的一起算。</summary>
+    private readonly List<ServerCardVm> _cards = new();
+    private readonly ObservableCollection<string> _logLines = new();
     private GameVm _current = null!;
     private ServerKind _currentKind = ServerKind.Official;
     private ServerKind _target = ServerKind.Official;
@@ -50,25 +85,46 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         // Win11: 给无边框窗口启用系统圆角（DWMWCP_ROUND）；Win10 无此接口则保持直角
+        SetDwmCornerPreference(true);
+    }
+
+    /// <summary>Win11 系统圆角开关。最大化时必须关掉，否则 DWM 圆角会把内容区切掉一角。</summary>
+    private void SetDwmCornerPreference(bool round)
+    {
         try
         {
             var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            int preference = 2 /* DWMWCP_ROUND */;
+            int preference = round ? 2 /* DWMWCP_ROUND */ : 1 /* DWMWCP_DONOTROUND */;
             DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref preference, sizeof(int));
         }
         catch { /* 非 Win11 环境 */ }
+    }
+
+    /// <summary>
+    /// 最大化三件事：内容退一个 resize border 的距离（WindowChrome 最大化时窗口整体外扩，
+    /// 不退这 6px 四边会被屏幕边缘裁掉，也可能压到任务栏）、圆角置 0、按钮图标换还原。
+    /// </summary>
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        var maximized = WindowState == WindowState.Maximized;
+        RootBorder.CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(8);
+        RootBorder.Margin = maximized ? new Thickness(6) : new Thickness(0);
+        BtnMaxIcon.Text = maximized ? "\uE923" : "\uE922";   // E923 还原 / E922 最大化
+        SetDwmCornerPreference(!maximized);
     }
 
     public MainWindow()
     {
         InitializeComponent();
         Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app.ico"));
+        LogList.ItemsSource = _logLines;
+        // 版本号取自 src/Directory.Build.props，XAML 里那句是占位，避免三处各写一份
+        FooterText.Text = "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
         _settings = AppSettings.Load();
         _games = GameCatalog.Games.Select(g => new GameVm { Def = g, Settings = _settings.Game(g.Id) }).ToList();
         BuildGameButtons();
         var first = _games.FirstOrDefault(g => g.Def.Id == _settings.CurrentGameId) ?? _games[0];
         SelectGame(first);
-        ApplySkinFile(_settings.SkinFile);
         ShowLog(_settings.ShowLog);
     }
 
@@ -145,15 +201,43 @@ public partial class MainWindow : Window
                     new(Color.FromArgb(0x5A, accent.R, accent.G, accent.B), 0),
                     new(Color.FromArgb(0x1E, accent.R, accent.G, accent.B), 1),
                 }, 90);
-            bd.BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, accent.R, accent.G, accent.B));
+            Tween(bd, null, Color.FromArgb(0x55, accent.R, accent.G, accent.B));
+            // 「当前」徽标淡入：visibility 只能瞬变，配个透明度动画就不突兀了
             badge.Visibility = Visibility.Visible;
+            badge.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(160))) { EasingFunction = new QuadraticEase() });
         }
         else
         {
             bd.Background = Brushes.Transparent;
-            bd.BorderBrush = Brushes.Transparent;
+            Tween(bd, null, Colors.Transparent);
             badge.Visibility = Visibility.Collapsed;
         }
+    }
+
+    /// <summary>
+    /// 把 Border 的背景/描边在 140ms 内过渡到目标色（原来选中/hover 都是瞬变，显得生硬）。
+    /// 每次都换新画布再对新画布做动画：BeginAnimation 默认 HoldEnd，
+    /// 动画只挂在被换掉的旧画刷上，不会影响后续直接赋值。
+    /// </summary>
+    private static void Tween(Border target, Color? background, Color? border,
+        Border? dot = null, Color? dotBg = null, Color? dotBorder = null)
+    {
+        if (background.HasValue) TweenOne(target.Background, background.Value, b => target.Background = b);
+        if (border.HasValue) TweenOne(target.BorderBrush, border.Value, b => target.BorderBrush = b);
+        if (dot == null) return;
+        if (dotBg.HasValue) TweenOne(dot.Background, dotBg.Value, b => dot.Background = b);
+        if (dotBorder.HasValue) TweenOne(dot.BorderBrush, dotBorder.Value, b => dot.BorderBrush = b);
+    }
+
+    private static void TweenOne(Brush? current, Color to, Action<Brush> assign)
+    {
+        var from = (current as SolidColorBrush)?.Color ?? to;
+        var brush = new SolidColorBrush(to);
+        assign(brush);
+        brush.BeginAnimation(SolidColorBrush.ColorProperty,
+            new ColorAnimation(from, to, new Duration(TimeSpan.FromMilliseconds(140)))
+            { EasingFunction = new QuadraticEase() });
     }
 
     // ================= 选择游戏 / 主面板 =================
@@ -180,6 +264,9 @@ public partial class MainWindow : Window
                 new(ParseColor(vm.Def.AccentDeep), 1),
             }, 45);
 
+        // 无皮肤时的渐变背景是按当前游戏主题色画的，切游戏必须跟着重画，
+        // 否则会一直停在启动时那个游戏的颜色上
+        ApplySkinFile(_settings.SkinFile);
         BuildServerCards();
         RefreshStatus();
     }
@@ -190,7 +277,7 @@ public partial class MainWindow : Window
         var cards = new List<ServerCardVm>();
         var accent = ParseColor(_current.Def.Accent);
 
-        foreach (var kind in new[] { ServerKind.Official, ServerKind.Bilibili, ServerKind.International })
+        foreach (var (kind, i) in new[] { ServerKind.Official, ServerKind.Bilibili, ServerKind.International }.Select((k, i) => (k, i)))
         {
             var info = _current.Def.Server(kind);
             var svm = new ServerCardVm { Info = info };
@@ -203,7 +290,7 @@ public partial class MainWindow : Window
                 CornerRadius = new CornerRadius(6),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(2),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x77, 0xFF, 0xFF, 0xFF)),
+                BorderBrush = new SolidColorBrush(DotIdleBorder),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
             };
@@ -213,9 +300,8 @@ public partial class MainWindow : Window
                 FontSize = 17,
                 FontWeight = FontWeights.Bold,
                 Foreground = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(22, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
             };
             var curBadge = new Border
             {
@@ -228,15 +314,23 @@ public partial class MainWindow : Window
                 Child = new TextBlock { Text = "当前", FontSize = 10, Foreground = new SolidColorBrush(accent) },
             };
 
+            // 表头用列定义排布：圆点 / 名称 / 「当前」徽标各占一列，
+            // 不再靠 Margin 魔法数字把文字压到圆点旁边（字号一变就错位）
             var head = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(name, 1);
+            Grid.SetColumn(curBadge, 2);
             head.Children.Add(dot);
             head.Children.Add(name);
             head.Children.Add(curBadge);
 
             var sub = new TextBlock
             {
-                Text = "cps=" + info.Cps,
+                Text = info.LoginDesc,
                 FontSize = 10.5,
+                Margin = new Thickness(18, 0, 0, 0),   // 与名称左对齐
                 Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xE8, 0xEC, 0xF4)),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
@@ -250,55 +344,52 @@ public partial class MainWindow : Window
                 Child = body,
                 CornerRadius = new CornerRadius(13),
                 Padding = new Thickness(16, 13, 16, 13),
-                Background = new SolidColorBrush(Color.FromArgb(0x8C, 0x18, 0x1B, 0x25)),
+                Background = new SolidColorBrush(CardIdleBg),
                 BorderThickness = new Thickness(1.4),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
-                Margin = new Thickness(0, 0, 14, 0),
+                BorderBrush = new SolidColorBrush(CardIdleBorder),
+                // UniformGrid 已把一行三等分，第三张再留 14px 右边距就左 36 / 右 48 不对称
+                Margin = new Thickness(0, 0, i == 2 ? 0 : 14, 0),
             };
             var btn = new Button { Content = bd, Tag = svm, Cursor = Cursors.Hand, Style = (Style)FindResource("NoChromeButton") };
             btn.Click += (_, _) =>
             {
                 _target = kind;
-                foreach (var c in _serverCards.Values.SelectMany(x => x)) c.IsTarget = false;
+                foreach (var c in _cards) c.IsTarget = false;
                 svm.IsTarget = true;
                 UpdateSwitchButton();
             };
+            // hover 只对未选中的卡片生效，选中态的颜色以 IsTarget 为准
+            btn.MouseEnter += (_, _) => { if (!svm.IsTarget) Tween(bd, CardHoverBg, null); };
+            btn.MouseLeave += (_, _) => { if (!svm.IsTarget) Tween(bd, CardIdleBg, null); };
             ServerCards.Children.Add(btn);
             svm.PropertyChanged += (_, _) => StyleServerCard(bd, dot, curBadge, svm, accent);
             StyleServerCard(bd, dot, curBadge, svm, accent);
         }
-        _serverCards[_current.Def.Id] = cards;
+        // 只保留当前游戏的卡片：旧游戏的卡片不再被引用，也就不会被误判为「当前/目标」
+        _cards.Clear();
+        _cards.AddRange(cards);
     }
 
     private static void StyleServerCard(Border bd, Border dot, Border curBadge, ServerCardVm svm, Color accent)
     {
         if (svm.IsTarget)
-        {
-            bd.BorderBrush = new SolidColorBrush(accent);
-            bd.Background = new SolidColorBrush(Color.FromArgb(0xAA, 0x1E, 0x22, 0x30));
-            dot.Background = new SolidColorBrush(accent);
-            dot.BorderBrush = new SolidColorBrush(accent);
-        }
+            Tween(bd, CardActiveBg, accent, dot, accent, accent);
         else
-        {
-            bd.BorderBrush = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
-            bd.Background = new SolidColorBrush(Color.FromArgb(0x8C, 0x18, 0x1B, 0x25));
-            dot.Background = Brushes.Transparent;
-            dot.BorderBrush = new SolidColorBrush(Color.FromArgb(0x77, 0xFF, 0xFF, 0xFF));
-        }
+            // 圆点底色也要退回透明，否则取消选中后圆点还是实心的
+            Tween(bd, CardIdleBg, CardIdleBorder, dot, Colors.Transparent, DotIdleBorder);
         curBadge.Visibility = svm.IsCurrent ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateSwitchButton()
     {
-        var targetCard = _serverCards.Values.SelectMany(x => x).FirstOrDefault(c => c.IsTarget);
+        var targetCard = _cards.FirstOrDefault(c => c.IsTarget);
         if (targetCard == null)
         {
             BtnSwitch.IsEnabled = false;
             BtnSwitch.Content = "一键切换";
             return;
         }
-        var busy = Progress.Value > 0 && Progress.Value < 100;
+        var busy = _switchCts != null;
         if (targetCard.Info.Kind == _currentKind)
         {
             BtnSwitch.Content = "当前服务器";
@@ -330,7 +421,7 @@ public partial class MainWindow : Window
             var eng = Engine();
             var kind = eng.Detect(out var detail);
             _currentKind = kind;
-            foreach (var c in _serverCards.Values.SelectMany(x => x))
+            foreach (var c in _cards)
             {
                 c.IsCurrent = c.Info.Kind == kind;
                 c.IsTarget = c.Info.Kind == kind;
@@ -344,7 +435,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _currentKind = (ServerKind)(-1);
-            foreach (var c in _serverCards.Values.SelectMany(x => x))
+            foreach (var c in _cards)
             {
                 c.IsCurrent = false;
                 c.IsTarget = false;
@@ -357,17 +448,38 @@ public partial class MainWindow : Window
         UpdateSwitchButton();
     }
 
+    /// <summary>设置主状态文字。出错时用暖红色，让失败结果在一屏文字里跳出来。</summary>
+    private void SetStage(string text, bool error = false)
+    {
+        StageText.Text = text;
+        StageText.Foreground = error
+            ? new SolidColorBrush(Color.FromRgb(0xE0, 0x6C, 0x6C))
+            : (Brush)FindResource("TextPrimary");
+    }
+
     // ================= 切换流程 =================
 
     private async void BtnSwitch_Click(object sender, RoutedEventArgs e)
     {
-        var targetCard = _serverCards.Values.SelectMany(x => x).FirstOrDefault(c => c.IsTarget);
+        var targetCard = _cards.FirstOrDefault(c => c.IsTarget);
         if (targetCard == null) return;
         if (targetCard.Info.Kind == _currentKind) return;
 
         SwitchEngine eng;
         try { eng = Engine(); }
         catch (Exception ex) { await Alert(ex.Message); return; }
+
+        // 版本不一致时先拦一道：README 要求两者一致，直接放行很容易切出 31-4302
+        var gv = eng.GameVersion();
+        var pv = eng.PackVersion();
+        if (gv != null && pv != null && gv != pv)
+        {
+            var goOn = await Confirm(
+                $"⚠ 版本不一致：游戏 {gv} / 资源替换包 {pv}\n\n" +
+                "继续切换可能出现「游戏数据异常 31-4302」或进不去服务器，\n" +
+                "建议先用 tools\\gen_pack.py 重新生成替换包。\n\n仍要继续吗？");
+            if (!goOn) return;
+        }
 
         var running = eng.IsGameRunning();
         var ok = await Confirm(
@@ -379,33 +491,49 @@ public partial class MainWindow : Window
 
         BtnSwitch.IsEnabled = false;
         BtnLaunch.IsEnabled = false;
+        BtnCancel.Visibility = Visibility.Visible;
+        BtnCancel.IsEnabled = true;
         Progress.Visibility = Visibility.Visible;
         Progress.Value = 0;
-        LogText.Text = "";
+        _logLines.Clear();
         ShowLog(true, temp: true);
 
         _switchCts = new CancellationTokenSource();
+        var cts = _switchCts;
+        // 引擎里同一条日志既进 Log 又通过 Detail 回传，两边共用 seen 做去重
+        var seen = new HashSet<string>();
         var progress = new Progress<SwitchProgress>(p =>
         {
             Progress.Value = p.Percent;
-            StageText.Text = p.Stage;
-            if (p.Detail != "" && !p.Detail.EndsWith('%'))
-                LogText.Text += p.Detail + "\n";
+            if (!string.IsNullOrEmpty(p.Stage)) StageText.Text = p.Stage;
+            // Detail 为百分比时是复制进度，不进日志
+            if (p.Detail != "" && !p.Detail.EndsWith('%') && seen.Add(p.Detail))
+                AppendLog(p.Detail);
         });
 
         SwitchResult result;
         try
         {
-            result = await eng.SwitchAsync(targetCard.Info.Kind, progress, _switchCts.Token);
+            result = await eng.SwitchAsync(targetCard.Info.Kind, progress, cts.Token);
         }
         catch (Exception ex)
         {
             result = new SwitchResult { Success = false, Message = ex.Message };
         }
 
-        foreach (var line in result.Log) LogText.Text += line + "\n";
+        foreach (var line in result.Log)
+            if (seen.Add(line)) AppendLog(line);
+
+        // 失败时把空条收掉只留文字（停在 0% 的空条很难看），成功则停在满格。
+        // 「已取消」是用户主动中断，不算错误，不着红色
+        var cancelled = result.Message.StartsWith("已取消");
         Progress.Value = result.Success ? 100 : 0;
-        StageText.Text = result.Message;
+        Progress.Visibility = result.Success ? Visibility.Visible : Visibility.Collapsed;
+        SetStage(result.Message, error: !result.Success && !cancelled);
+
+        cts.Dispose();
+        _switchCts = null;
+        BtnCancel.Visibility = Visibility.Collapsed;
         BtnLaunch.IsEnabled = true;
         UpdateSwitchButton();
 
@@ -416,8 +544,18 @@ public partial class MainWindow : Window
         }
         else
         {
-            await Alert(result.Message + "\n\n详情请查看日志。");
+            await Alert(result.Message + "\n\n详情请查看日志。\n日志目录：" + AppLog.Dir);
+            // 弹窗关掉后仍把失败状态（红色）留在主界面上，直到下一次操作
+            if (!cancelled) SetStage(result.Message, error: true);
         }
+    }
+
+    private void BtnCancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_switchCts == null) return;
+        _switchCts.Cancel();
+        BtnCancel.IsEnabled = false;
+        SetStage("正在取消…（已复制的文件会保持原样，可重新切换）");
     }
 
     private void BtnLaunch_Click(object sender, RoutedEventArgs e)
@@ -427,7 +565,7 @@ public partial class MainWindow : Window
             var eng = Engine();
             var kind = eng.Detect(out _);
             eng.Launch(kind);
-            StageText.Text = "已启动游戏（" + _current.Def.Server(kind).Name + "）";
+            SetStage("已启动游戏（" + _current.Def.Server(kind).Name + "）");
         }
         catch (Exception ex)
         {
@@ -464,7 +602,7 @@ public partial class MainWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         // 三列铺满弹窗宽度：卡片宽度 = (弹窗内容宽 - 列间距) / 3
-        var cardW = Math.Floor((660 - 40) / 3.0) - 8;   // 198：三列恰好铺满 620 内容宽
+        var cardW = Math.Floor((PopupWidth - 40) / 3.0) - 8;   // 198：三列恰好铺满 620 内容宽
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, ItemWidth = cardW + 8, ItemHeight = 116 };
         wrap.Children.Add(SkinCard(null, cardW));
         foreach (var s in _skins) wrap.Children.Add(SkinCard(s, cardW));
@@ -831,7 +969,7 @@ public partial class MainWindow : Window
                 $"将复制到替换包：\n{dst}\n\n继续吗？（已有内容会被覆盖更新）");
             if (!ok) return;
 
-            StageText.Text = "正在采集 Persistent…";
+            SetStage("正在采集 Persistent…");
             var (files, bytes) = await Task.Run(() => CopyDir(src, dst));
             await Alert($"✔ 已复制 {files} 个文件（{bytes / 1048576:0} MB）。\n之后切换到该服时会自动带上这些热更内容。");
         }
@@ -863,7 +1001,15 @@ public partial class MainWindow : Window
         return (files, bytes);
     }
 
-    private Task<bool> Confirm(string message)
+    private Task<bool> Confirm(string message) => ShowDialog(message, showCancel: true);
+
+    private async Task Alert(string message)
+    {
+        SetStage(message.Split('\n')[0]);
+        await ShowDialog(message, showCancel: false);
+    }
+
+    private Task<bool> ShowDialog(string message, bool showCancel)
     {
         _dialogTcs = new TaskCompletionSource<bool>();
         var root = new Grid();
@@ -887,12 +1033,18 @@ public partial class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 6, 22, 18),
         };
-        var cancel = new Button
+        // 纯提示（Alert）不该出现「取消」按钮，只有确认框才需要
+        if (showCancel)
         {
-            Content = "取消",
-            Style = (Style)FindResource("PillButton"),
-            Margin = new Thickness(0, 0, 10, 0),
-        };
+            var cancel = new Button
+            {
+                Content = "取消",
+                Style = (Style)FindResource("PillButton"),
+                Margin = new Thickness(0, 0, 10, 0),
+            };
+            cancel.Click += (_, _) => { _dialogTcs?.TrySetResult(false); CloseOverlay(); };
+            btns.Children.Add(cancel);
+        }
         var ok = new Button
         {
             Content = "确定",
@@ -902,20 +1054,12 @@ public partial class MainWindow : Window
             Foreground = new SolidColorBrush(Color.FromRgb(0x16, 0x12, 0x08)),
             FontWeight = FontWeights.SemiBold,
         };
-        cancel.Click += (_, _) => { _dialogTcs.TrySetResult(false); CloseOverlay(); };
-        ok.Click += (_, _) => { _dialogTcs.TrySetResult(true); CloseOverlay(); };
-        btns.Children.Add(cancel);
+        ok.Click += (_, _) => { _dialogTcs?.TrySetResult(true); CloseOverlay(); };
         btns.Children.Add(ok);
         root.Children.Add(btns);
 
         OpenOverlay(root);
         return _dialogTcs.Task;
-    }
-
-    private async Task Alert(string message)
-    {
-        StageText.Text = message.Split('\n')[0];
-        await Confirm(message);
     }
 
     // ================= 弹层基础 =================
@@ -928,16 +1072,17 @@ public partial class MainWindow : Window
 
     private void CloseOverlay()
     {
+        // 统一在这里收尾：皮肤/设置弹层没有 TCS，而确认框被「点背景」关掉时
+        // 必须给结果，否则 await 会永远挂住。之前 TCS 用完不清，下一次点背景
+        // 会把结果塞进早已完成的旧 TCS 里。
+        var tcs = _dialogTcs;
+        _dialogTcs = null;
+        tcs?.TrySetResult(false);
         Overlay.Visibility = Visibility.Collapsed;
         PopupHost.Child = null;
     }
 
-    private void OverlayBg_MouseDown(object sender, MouseButtonEventArgs e)
-    {
-        _dialogTcs?.TrySetResult(false);
-        _dialogTcs = null;
-        CloseOverlay();
-    }
+    private void OverlayBg_MouseDown(object sender, MouseButtonEventArgs e) => CloseOverlay();
 
     // ================= 日志 =================
 
@@ -950,9 +1095,23 @@ public partial class MainWindow : Window
         BtnLog.Visibility = temp ? Visibility.Visible : (_settings.ShowLog ? Visibility.Visible : Visibility.Collapsed);
     }
 
+    /// <summary>
+    /// 追加一行日志。原来是 LogText.Text += ...，每加一行就重建整串并让 TextBlock
+    /// 整体重排（几百行时肉眼可见地卡）；改成 ObservableCollection 后追加是 O(1)。
+    /// </summary>
+    private void AppendLog(string line)
+    {
+        if (_logLines.Count >= MaxLogLines) _logLines.RemoveAt(0);
+        _logLines.Add(line);
+        LogScroller.ScrollToEnd();
+    }
+
     // ================= 窗口控制 =================
 
     private void BtnMin_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void BtnMax_Click(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
 

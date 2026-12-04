@@ -9,7 +9,7 @@
 ## 功能
 
 - **三游戏统一管理**：左侧栏切换 原神 / 星穹铁道 / 绝区零，各自主题色（金 / 紫 / 青）
-- **三服切换**：官服 ↔ B服 ↔ 国际服，自动完成 文件替换 → 配置改写 → 校验
+- **三服切换**：官服 ↔ B服 ↔ 国际服，自动完成 文件替换 → 配置改写 → 校验；过程中可随时「取消切换」
 - **自动检测**：读取游戏 `config.ini` 的 `channel / sub_channel / cps` 判定当前服务器，同时显示游戏版本与替换包版本
 - **B 服组件自动处理**：切到 B 服自动写入 `PCGameSDK.dll` 并复制 `BLPlatform64` 登录框；切离自动删除
 - **采集 Persistent**：进入某服务器等热更下载完成后，一键把 `Persistent` 文件夹采集进对应镜像，跨区切换不再重新下载热更；引擎对 Persistent 零删除（镜像有什么就覆盖什么）
@@ -77,6 +77,8 @@ B服组件原样保留。输出位置自动定位切换器安装目录，也可�
 - **同时出现两个 Data 文件夹**（原神）：上次切换中断所致，手动删除容量较小的残留文件夹（通常 <2GB）后重试
 - **切换后进游戏报「游戏数据异常 31-4302」**：游戏目录多了/少了文件，检查镜像与游戏版本是否一致
 - **跨区切换后首次进服大量下载**：按需内容随进度下载属正常现象；下载完成后「采集 Persistent」即可固化
+- **B 服登录框提示未找到**：`资源替换包\BLPlatform64` 被移走或删了，重新运行安装包修复即可
+- **想看完整切换过程**：日志同时写入 `%LOCALAPPDATA%\MiSwitcher\logs\`（保留最近 20 份）
 
 ## 构建与打包
 
@@ -85,12 +87,15 @@ B服组件原样保留。输出位置自动定位切换器安装目录，也可�
 | 工具 | 用途 | 说明 |
 |---|---|---|
 | .NET 9 SDK | 编译主程序（WPF） | [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/9.0) |
-| Inno Setup 6.3+ | 制作安装包 | 默认装在 `%LOCALAPPDATA%\Programs\Inno Setup 6\`，装在别处请改 `build.ps1` 里的 `$iscc` 路径 |
+| Inno Setup 6.3+ | 制作安装包 | 自动探测常见安装位置，也可用 `$env:ISCC` 指定 |
 | Git LFS | clone/提交 时还原大文件 | Git for Windows 自带，首次使用前执行一次 `git lfs install` |
 | Python 3.10+（可选） | 替换包生成脚本 | 需 `pip install zstandard` |
 
-> 仓库中的 `libcef.dll`（112MB）由 Git LFS 管理：未装 LFS 时 clone 下来只是一个指针文本，
-> 执行 `git lfs install && git lfs pull` 即可还原。
+> `assets\替换包内置\` 下的 B服组件（`libcef.dll` 112MB 等）全部由 Git LFS 管理：
+> 未装 LFS 时 clone 下来只是指针文本，执行 `git lfs install && git lfs pull` 即可还原。
+
+> 版本号唯一来源是 [`src/Directory.Build.props`](src/Directory.Build.props) 的 `<Version>`，
+> `build.ps1` 读取后传给 Inno Setup，安装包文件名与界面角标都由它派生 —— 改版本只动这一处。
 
 ### 从源码运行（调试）
 
@@ -112,9 +117,10 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 `build.ps1` 依次执行：
 
-1. `dotnet publish`（单文件自包含，无需目标机安装 .NET 运行时）
-2. 复制主程序到 `publish\`
-3. 调用 ISCC 编译 `installer.iss` → 产物：`安装包\米家三合一切换器-Setup-<版本>.exe`
+1. 从 `src\Directory.Build.props` 读出版本号
+2. `dotnet publish`（单文件自包含，无需目标机安装 .NET 运行时）
+3. 复制主程序到 `publish\`
+4. 调用 ISCC 编译 `installer.iss` → 产物：`安装包\MiSwitcher-Setup-<版本>.exe`
 
 不想用脚本时可手动执行等价命令（完整参数见 `build.ps1`）：
 
@@ -122,12 +128,23 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 cd src\MiSwitcher
 dotnet publish -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
-copy .in\Release
-et9.0-windows\win-x64\publish\米家三合一切换器.exe ..\..\publish& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" ..\..\installer.iss
+copy .\bin\Release\net9.0-windows\win-x64\publish\米家三合一切换器.exe ..\..\publish\
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.0.0 ..\..\installer.iss
 ```
 
 安装包内置：主程序、中文安装向导、默认背景图「芙芙·当前背景」、三游戏 B服组件
 （PCGameSDK.dll + BLPlatform64 登录框，三游戏共用同一份，安装时分别复制）。
+
+> 直接调 ISCC 而不传 `/DMyAppVersion` 时，`installer.iss` 里的兜底版本会生效。
+
+### 自动发布
+
+推送 `v*` 标签后 GitHub Actions（`.github\workflows\release.yml`）会自动编译并把安装包上传到 Release：
+
+```powershell
+git tag v1.0.1
+git push origin v1.0.1
+```
 
 ### 替换包生成（可选）
 

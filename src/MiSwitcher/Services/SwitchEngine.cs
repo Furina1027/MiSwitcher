@@ -29,6 +29,11 @@ public sealed class SwitchEngine
 {
     private readonly record struct FileOp(string Src, string Dst, long Size, string Rel);
 
+    /// <summary>复制并发度。太高会与杀软实时扫描抢 IO，4 对 SSD / 机械盘都够用。</summary>
+    private const int CopyParallelism = 4;
+    /// <summary>进度回报最小间隔（毫秒）。</summary>
+    private const long ReportThrottleMs = 200;
+
     private readonly GameDefinition _game;
     private readonly string _gameDir;
     private readonly string _packDir;
@@ -72,8 +77,10 @@ public sealed class SwitchEngine
 
         if (_game.RenameDataFolder && Directory.Exists(Path.Combine(_gameDir, _game.DataFolderInternational)))
             return ServerKind.International;
-        if (File.Exists(Path.Combine(_gameDir, _game.ExeInternational)) &&
-            !_game.RenameDataFolder && cps is "hoyoverse_pc" or "zzz_oversea_gw_pc")
+        // 兜底：cps 没命中本游戏的别名表（版本新增渠道时会发生），但确实是国际服别名
+        if (!_game.RenameDataFolder && !string.IsNullOrEmpty(cps) &&
+            File.Exists(Path.Combine(_gameDir, _game.ExeInternational)) &&
+            _game.Server(ServerKind.International).CpsAliases.Contains(cps))
             return ServerKind.International;
 
         return ServerKind.Official;
@@ -103,7 +110,10 @@ public sealed class SwitchEngine
         foreach (var name in _game.GameExeNames)
             foreach (var p in Process.GetProcessesByName(name))
             {
-                try { p.Kill(true); p.WaitForExit(5000); } catch { /* 已退出 */ }
+                using (p)
+                {
+                    try { p.Kill(true); p.WaitForExit(5000); } catch { /* 已退出或无权限 */ }
+                }
             }
     }
 
@@ -133,7 +143,10 @@ public sealed class SwitchEngine
             var current = Detect(out var det);
             Log($"当前状态：{_game.Server(current).Name}（{det}）");
             if (current == target)
+            {
+                AppLog.WriteLines(log);
                 return new SwitchResult { Success = true, Message = "已经是该服务器，无需切换。", Log = log, Detected = current };
+            }
 
             progress.Report(new SwitchProgress { Stage = "校验目录", Percent = 2 });
             if (!Directory.Exists(_gameDir)) return Fail(log, "游戏目录不存在：" + _gameDir);
@@ -146,11 +159,18 @@ public sealed class SwitchEngine
             if (gv != null && pv != null && gv != pv)
                 Log($"⚠ 版本不一致：游戏 {gv} / 替换包 {pv}，继续切换可能需要更新资源替换包");
 
-            var officialRels = MirrorFiles(Path.Combine(_packDir, _game.PackServerFolderOfficial));
-            var intlRels = Directory.Exists(Path.Combine(_packDir, _game.PackServerFolderInternational))
-                ? MirrorFiles(Path.Combine(_packDir, _game.PackServerFolderInternational))
-                : new List<string>();
+            // 镜像目录动辄数千个文件，递归扫描放后台线程，否则 UI 会冻结数秒
+            progress.Report(new SwitchProgress { Stage = "扫描资源替换包", Percent = 10 });
+            var officialRels = await Task.Run(
+                () => MirrorFiles(Path.Combine(_packDir, _game.PackServerFolderOfficial)), ct);
+            var intlRels = await Task.Run(() =>
+                Directory.Exists(Path.Combine(_packDir, _game.PackServerFolderInternational))
+                    ? MirrorFiles(Path.Combine(_packDir, _game.PackServerFolderInternational))
+                    : new List<string>(), ct);
             var targetRels = target == ServerKind.International ? intlRels : officialRels;
+            // 目标镜像做成 HashSet：后面「残留是否属于目标服」的查询是热路径，
+            // 用 List.Contains 会退化成 O(n²)（数千项 × 数千次字符串比较）
+            var targetSet = new HashSet<string>(targetRels, StringComparer.OrdinalIgnoreCase);
 
             // ---------- 1. 校验数据文件夹 ----------
             progress.Report(new SwitchProgress { Stage = "校验游戏目录", Percent = 5 });
@@ -162,6 +182,7 @@ public sealed class SwitchEngine
             {
                 Log("检测到游戏正在运行，已自动结束进程");
                 KillGame();
+                // 给文件系统与反作弊驱动释放句柄的时间（星铁/绝区零对文件占用敏感）
                 await Task.Delay(800, ct);
             }
 
@@ -182,35 +203,41 @@ public sealed class SwitchEngine
 
             // ---------- 4. 清理其他服残留 ----------
             progress.Report(new SwitchProgress { Stage = "清理其他服残留文件", Percent = 32 });
-            var deleteUnion = officialRels.Concat(intlRels).Distinct(StringComparer.OrdinalIgnoreCase);
+            var deleteUnion = officialRels.Concat(intlRels);
             if (target != ServerKind.Bilibili)
                 deleteUnion = deleteUnion.Concat(BiliSdkRels(targetData));
-            foreach (var rel in deleteUnion)
+            var deleteList = deleteUnion.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+            // 逐项判定 + 删除是纯 IO 循环（BiliSdkRels 里还嵌套了一次目录遍历），放后台线程
+            await Task.Run(() =>
             {
-                if (targetRels.Contains(rel)) continue;
-                // Persistent 热更一律不删：目标镜像提供的 Persistent 由第 5 步覆盖即可，
-                // 镜像没有的保留在本机（删除会导致客户端跨服时重新下载全部热更）
-                var relNorm = rel.ToLowerInvariant();
-                if (relNorm.Contains("\\persistent\\") || relNorm.EndsWith("\\persistent")) continue;
-                var full = Path.Combine(_gameDir, rel);
-                if (File.Exists(full))
+                foreach (var rel in deleteList)
                 {
-                    EnsureWritable(full);
-                    File.Delete(full);
-                    log.Add("删除：" + rel);
-                }
-            }
-            if (_game.ExtraDeletes.TryGetValue(target, out var extras))
-                foreach (var rel in extras)
-                {
-                    var full = Path.Combine(_gameDir, Expand(rel, targetData));
+                    if (targetSet.Contains(rel)) continue;
+                    // Persistent 热更一律不删：目标镜像提供的 Persistent 由第 5 步覆盖即可，
+                    // 镜像没有的保留在本机（删除会导致客户端跨服时重新下载全部热更）
+                    var relNorm = rel.ToLowerInvariant();
+                    if (relNorm.Contains("\\persistent\\") || relNorm.EndsWith("\\persistent")) continue;
+                    var full = Path.Combine(_gameDir, rel);
                     if (File.Exists(full))
                     {
                         EnsureWritable(full);
                         File.Delete(full);
-                        log.Add("删除：" + Expand(rel, targetData));
+                        log.Add("删除：" + rel);
                     }
                 }
+                if (_game.ExtraDeletes.TryGetValue(target, out var extras))
+                    foreach (var rel in extras)
+                    {
+                        var full = Path.Combine(_gameDir, Expand(rel, targetData));
+                        if (File.Exists(full))
+                        {
+                            EnsureWritable(full);
+                            File.Delete(full);
+                            log.Add("删除：" + Expand(rel, targetData));
+                        }
+                    }
+            }, ct);
 
             // Persistent 清理开关：当前关闭（用户测试纯镜像覆盖）。
             // 恢复方法：把下面的常量改为 true —— 跨区（国服↔国际）切换且目标镜像未提供
@@ -238,11 +265,16 @@ public sealed class SwitchEngine
             }
             else
             {
-                var ops = targetRels.Select(rel => new FileOp(
-                    Path.Combine(packServer, rel), Path.Combine(_gameDir, rel), 0, rel)).ToList();
-                long total = 0;
-                foreach (var op in ops) total += new FileInfo(op.Src).Length;
-                await CopyWithProgressAsync(ops, total, log, p =>
+                // 逐个 stat 取大小（上千次 FileInfo）同样放后台
+                var plan = await Task.Run(() =>
+                {
+                    var list = targetRels.Select(rel => new FileOp(
+                        Path.Combine(packServer, rel), Path.Combine(_gameDir, rel), 0, rel)).ToList();
+                    long sum = 0;
+                    foreach (var op in list) sum += new FileInfo(op.Src).Length;
+                    return (Ops: list, Total: sum);
+                }, ct);
+                await CopyWithProgressAsync(plan.Ops, plan.Total, log, p =>
                     progress.Report(new SwitchProgress { Stage = "替换目标服文件", Percent = 35 + p * 0.45, Detail = p.ToString("0") + "%" }), ct);
             }
 
@@ -269,10 +301,13 @@ public sealed class SwitchEngine
             if (after != target) return Fail(log, "切换后校验未通过（" + det2 + "），请查看日志。");
             progress.Report(new SwitchProgress { Stage = "完成", Percent = 100 });
             log.Add($"✔ 已切换到 {_game.Server(target).Name}");
+            AppLog.WriteLines(log);
             return new SwitchResult { Success = true, Message = $"已切换到{_game.Server(target).Name}", Log = log, Detected = target };
         }
         catch (OperationCanceledException)
         {
+            log.Add("已取消");
+            AppLog.WriteLines(log);
             return new SwitchResult { Success = false, Message = "已取消。", Log = log };
         }
         catch (UnauthorizedAccessException ex)
@@ -317,11 +352,14 @@ public sealed class SwitchEngine
             log.Add("⚠ 未找到 PCGameSDK.dll 源文件（替换包/旧目录均无），跳过 SDK 写入");
         }
 
-        // BLPlatform64 登录框：替换包 → 旧切换器顶层文件夹
+        // BLPlatform64 登录框：替换包内按游戏命名的目录 → 安装包内置的那份公用目录
+        // → 旧切换器顶层文件夹。三个游戏的登录框内容通用，安装包只在
+        // 资源替换包根放了一份，所以第二个候选是全新安装时真正能命中的路径。
         var blTarget = Path.Combine(sdkDir, "BLPlatform64");
         var blSrc = new[]
         {
             string.IsNullOrEmpty(_game.PackBiliLoginFolder) ? null : Path.Combine(_packDir, _game.PackBiliLoginFolder, "BLPlatform64"),
+            Path.Combine(AppLayout.PacksRoot, "BLPlatform64"),
             Path.Combine(LegacyDir(), _game.LegacyBiliLoginDir, "BLPlatform64"),
         }.FirstOrDefault(Directory.Exists);
 
@@ -332,8 +370,9 @@ public sealed class SwitchEngine
             foreach (var f in Directory.EnumerateFiles(blSrc, "*", SearchOption.AllDirectories))
             {
                 var rel = Path.GetRelativePath(blSrc, f);
-                ops.Add(new FileOp(f, Path.Combine(blTarget, rel), new FileInfo(f).Length, "BLPlatform64\\" + rel));
-                total += new FileInfo(f).Length;
+                var size = new FileInfo(f).Length;    // 只 stat 一次，别在循环里开两次 FileInfo
+                ops.Add(new FileOp(f, Path.Combine(blTarget, rel), size, "BLPlatform64\\" + rel));
+                total += size;
             }
             log.Add($"复制 B 服登录框 {ops.Count} 个文件 ← {blSrc}");
             await CopyWithProgressAsync(ops, total, log, _ => { }, ct);
@@ -370,29 +409,61 @@ public sealed class SwitchEngine
         catch { /* 清不掉时让后续操作抛出原始错误 */ }
     }
 
+    /// <summary>
+    /// 并行复制并回报进度。串行复制吃不满 SSD 带宽；进度回调按时间节流，
+    /// 否则每读满一个 buffer 就往 UI 线程 Post 一次（1GB 文件 = 上千次）。
+    /// </summary>
     private async Task CopyWithProgressAsync(List<FileOp> ops, long total, List<string> log,
         Action<double> report, CancellationToken ct)
     {
-        long done = 0;
-        var buffer = new byte[1024 * 1024];
-        foreach (var op in ops)
+        if (ops.Count == 0)
         {
-            ct.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(Path.GetDirectoryName(op.Dst)!);
-            EnsureWritable(op.Dst);
-            if (op.Size > 48 * 1024 * 1024)
-                log.Add($"复制 {op.Rel}（{op.Size / 1024.0 / 1024.0:0} MB）");
-
-            await using var src = new FileStream(op.Src, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            await using var dst = new FileStream(op.Dst, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            int read;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
-            {
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                done += read;
-                report(total == 0 ? 100 : done * 100.0 / total);
-            }
+            report(100);
+            return;
         }
+
+        long done = 0;
+        long lastReportMs = -ReportThrottleMs;
+        var reportGate = new object();
+        var sw = Stopwatch.StartNew();
+
+        void ReportProgress()
+        {
+            var now = sw.ElapsedMilliseconds;
+            if (now - Volatile.Read(ref lastReportMs) < ReportThrottleMs) return;
+            lock (reportGate)
+            {
+                if (now - lastReportMs < ReportThrottleMs) return;
+                lastReportMs = now;
+            }
+            report(total == 0 ? 100 : Volatile.Read(ref done) * 100.0 / total);
+        }
+
+        await Parallel.ForEachAsync(ops,
+            new ParallelOptions { MaxDegreeOfParallelism = CopyParallelism, CancellationToken = ct },
+            async (op, token) =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(op.Dst)!);
+                EnsureWritable(op.Dst);
+                if (op.Size > 48L * 1024 * 1024)
+                    lock (log) log.Add($"复制 {op.Rel}（{op.Size / 1024.0 / 1024.0:0} MB）");
+
+                // 每个并发任务独占 buffer，不能共用同一块
+                var buffer = new byte[1024 * 1024];
+                await using var src = new FileStream(op.Src, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                await using var dst = new FileStream(op.Dst, FileMode.Create, FileAccess.Write, FileShare.None,
+                    4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                int read;
+                while ((read = await src.ReadAsync(buffer, token)) > 0)
+                {
+                    await dst.WriteAsync(buffer.AsMemory(0, read), token);
+                    Interlocked.Add(ref done, read);
+                    ReportProgress();
+                }
+            });
+
+        report(100);   // 收尾，确保进度条到底
     }
 
     // ============ 工具 ============
@@ -433,6 +504,10 @@ public sealed class SwitchEngine
 
     private static ServerKind Other(ServerKind k) => k == ServerKind.International ? ServerKind.Official : ServerKind.International;
 
-    private static SwitchResult Fail(List<string> log, string msg) =>
-        new() { Success = false, Message = msg, Log = log };
+    private static SwitchResult Fail(List<string> log, string msg)
+    {
+        AppLog.WriteLines(log);
+        AppLog.Write("切换失败：" + msg);
+        return new() { Success = false, Message = msg, Log = log };
+    }
 }

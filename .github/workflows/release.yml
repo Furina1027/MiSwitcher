@@ -1,0 +1,38 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码（含 LFS）
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: 安装 .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: 安装 Inno Setup
+        run: choco install innosetup --no-progress -y
+        shell: pwsh
+
+      - name: 编译并打包
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: 上传安装包到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: 安装包/*.exe
+          generate_release_notes: true

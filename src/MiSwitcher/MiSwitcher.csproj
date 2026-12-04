@@ -13,8 +13,7 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.0.0</Version>
-    <ProductName>米家游戏三合一切换器</ProductName>
+    <!-- Version / ProductName 继承自 ..\Directory.Build.props，改版本只动那一个文件 -->
   </PropertyGroup>
 
   <ItemGroup>
