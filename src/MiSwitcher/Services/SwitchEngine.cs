@@ -33,12 +33,8 @@ public sealed class SwitchResult
 /// </summary>
 public sealed class SwitchEngine
 {
-    private readonly record struct FileOp(string Src, string Dst, long Size, string Rel);
-
-    /// <summary>复制并发度。太高会与杀软实时扫描抢 IO，4 对 SSD / 机械盘都够用。</summary>
-    private const int CopyParallelism = 4;
-    /// <summary>进度回报最小间隔（毫秒）。</summary>
-    private const long ReportThrottleMs = 200;
+    /// <summary>切换开始写入游戏目录时创建，成功后删除；启动游戏前据此阻止半成品启动。</summary>
+    public const string IncompleteMarker = "switch.incomplete";
 
     private readonly GameDefinition _game;
     private readonly string _gameDir;
@@ -49,8 +45,8 @@ public sealed class SwitchEngine
         bool cleanPersistentOnRegionSwitch = false)
     {
         _game = game;
-        _gameDir = gameDir.TrimEnd('\\', '/');
-        _packDir = packDir.TrimEnd('\\', '/');
+        _gameDir = Path.TrimEndingDirectorySeparator(gameDir);
+        _packDir = Path.TrimEndingDirectorySeparator(packDir);
         _cleanPersistentOnRegionSwitch = cleanPersistentOnRegionSwitch;
     }
 
@@ -107,10 +103,14 @@ public sealed class SwitchEngine
         return string.IsNullOrWhiteSpace(v) ? null : v;
     }
 
+    public bool HasIncompleteMarker => File.Exists(Path.Combine(_gameDir, IncompleteMarker));
+
     public bool IsGameRunning()
     {
         foreach (var name in _game.GameExeNames)
-            if (Process.GetProcessesByName(name).Length > 0) return true;
+            foreach (var p in Process.GetProcessesByName(name))
+                using (p)
+                    if (BelongsToGame(p)) return true;
         return false;
     }
 
@@ -121,21 +121,39 @@ public sealed class SwitchEngine
             {
                 using (p)
                 {
+                    if (!BelongsToGame(p)) continue;
                     try { p.Kill(true); p.WaitForExit(5000); } catch { /* 已退出或无权限 */ }
                 }
             }
     }
 
+    /// <summary>
+    /// 进程名可能和其他安装目录的同名游戏撞车。能读到 MainModule 时只处理本游戏目录内的进程；
+    /// 读不到（受保护进程）时沿用旧行为，避免漏杀导致文件被占用。
+    /// </summary>
+    private bool BelongsToGame(Process p)
+    {
+        try
+        {
+            var path = p.MainModule?.FileName;
+            return string.IsNullOrEmpty(path) || IsUnder(path, _gameDir);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     public void Launch(ServerKind kind)
     {
+        if (HasIncompleteMarker)
+            throw new InvalidOperationException(
+                "上次切换没有完成（游戏目录中存在 " + IncompleteMarker + "）。\n" +
+                "请重新执行一次切换，确认完成后再启动游戏，避免以不完整的文件启动。");
+
         var exe = Path.Combine(_gameDir, _game.GameExe(kind));
         if (!File.Exists(exe))
-        {
-            if (File.Exists(Path.Combine(_gameDir, _game.GameExe(Other(kind)))))
-                exe = Path.Combine(_gameDir, _game.GameExe(Other(kind)));
-            else
-                throw new FileNotFoundException("未找到游戏可执行文件：" + exe);
-        }
+            throw new FileNotFoundException("未找到游戏可执行文件：" + exe);
         Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = _gameDir, UseShellExecute = true });
     }
 
@@ -145,46 +163,128 @@ public sealed class SwitchEngine
         IProgress<SwitchProgress> progress, CancellationToken ct)
     {
         var log = new List<string>();
+        var marker = Path.Combine(_gameDir, IncompleteMarker);
+        var markerWritten = false;
         try
         {
-            void Log(string msg) { log.Add(msg); progress.Report(new SwitchProgress { Stage = msg, Detail = msg }); }
+            var lastPercent = 0.0;
+            void ReportStage(string stage, double percent, string detail = "", bool isCopyProgress = false)
+            {
+                lastPercent = percent;
+                progress.Report(new SwitchProgress
+                {
+                    Stage = stage,
+                    Percent = percent,
+                    Detail = detail,
+                    IsCopyProgress = isCopyProgress,
+                });
+            }
+            // 普通日志不能把进度打回 0：沿用当前阶段的百分比
+            void Log(string msg)
+            {
+                log.Add(msg);
+                progress.Report(new SwitchProgress { Stage = msg, Detail = msg, Percent = lastPercent });
+            }
+
+            SwitchResult FailNow(string msg)
+            {
+                if (markerWritten)
+                    log.Add("⚠ 切换未完成，已保留 " + IncompleteMarker + "；请重新切换后再启动游戏。");
+                return Fail(log, msg);
+            }
 
             var current = Detect(out var det);
             Log($"当前状态：{_game.Server(current).Name}（{det}）");
-            if (current == target)
+            if (current == target && !HasIncompleteMarker)
             {
                 AppLog.WriteLines(log);
                 return new SwitchResult { Success = true, Message = "已经是该服务器，无需切换。", Log = log, Detected = current };
             }
+            if (HasIncompleteMarker)
+                Log("⚠ 检测到上次切换未完成（" + IncompleteMarker + "），本次将重新覆盖修复。");
 
-            progress.Report(new SwitchProgress { Stage = "校验目录", Percent = 2 });
-            if (!Directory.Exists(_gameDir)) return Fail(log, "游戏目录不存在：" + _gameDir);
-            if (!Directory.Exists(_packDir)) return Fail(log, "资源替换包目录不存在：" + _packDir);
+            ReportStage("校验目录", 2);
+            if (!Directory.Exists(_gameDir)) return FailNow("游戏目录不存在：" + _gameDir);
+            if (!Directory.Exists(_packDir)) return FailNow("资源替换包目录不存在：" + _packDir);
+            if (IsUnder(_packDir, _gameDir) || string.Equals(
+                    Path.TrimEndingDirectorySeparator(_packDir),
+                    Path.TrimEndingDirectorySeparator(_gameDir),
+                    StringComparison.OrdinalIgnoreCase))
+                return FailNow("资源替换包目录不能放在游戏目录内，否则复制会覆盖源文件。请把替换包放到独立目录。");
+
             var packServer = Path.Combine(_packDir, _game.PackServerFolder(target));
-            if (!Directory.Exists(packServer)) return Fail(log, $"替换包内缺少 {_game.PackServerFolder(target)} 文件夹");
+            if (!Directory.Exists(packServer)) return FailNow($"替换包内缺少 {_game.PackServerFolder(target)} 文件夹");
 
             // 版本校验提示信息（UI 层决定是否阻断，这里记录）
             var gv = GameVersion(); var pv = PackVersion();
             if (gv != null && pv != null && gv != pv)
                 Log($"⚠ 版本不一致：游戏 {gv} / 替换包 {pv}，继续切换可能需要更新资源替换包");
 
+            // ---------- 1. 校验数据文件夹 ----------
+            ReportStage("校验游戏目录", 5);
+            var curData = ExistingDataFolder();
+            if (curData == "") return FailNow("未在游戏目录找到 YuanShen_Data / GenshinImpact_Data 等数据文件夹，请确认游戏路径正确");
+
             // 镜像目录动辄数千个文件，递归扫描放后台线程，否则 UI 会冻结数秒
-            progress.Report(new SwitchProgress { Stage = "扫描资源替换包", Percent = 10 });
-            var officialRels = await Task.Run(
+            ReportStage("扫描资源替换包", 10);
+            var officialTask = Task.Run(
                 () => MirrorFiles(Path.Combine(_packDir, _game.PackServerFolderOfficial)), ct);
-            var intlRels = await Task.Run(() =>
-                Directory.Exists(Path.Combine(_packDir, _game.PackServerFolderInternational))
-                    ? MirrorFiles(Path.Combine(_packDir, _game.PackServerFolderInternational))
-                    : new List<string>(), ct);
+            var intlTask = Task.Run(
+                () => MirrorFiles(Path.Combine(_packDir, _game.PackServerFolderInternational)), ct);
+            var scans = await Task.WhenAll(officialTask, intlTask);
+            var officialRels = scans[0];
+            var intlRels = scans[1];
             var targetRels = target == ServerKind.International ? intlRels : officialRels;
+            if (targetRels.Count == 0)
+                return FailNow($"替换包内 {_game.PackServerFolder(target)} 文件夹为空，请重新生成或检查路径。");
             // 目标镜像做成 HashSet：后面「残留是否属于目标服」的查询是热路径，
             // 用 List.Contains 会退化成 O(n²)（数千项 × 数千次字符串比较）
             var targetSet = new HashSet<string>(targetRels, StringComparer.OrdinalIgnoreCase);
 
-            // ---------- 1. 校验数据文件夹 ----------
-            progress.Report(new SwitchProgress { Stage = "校验游戏目录", Percent = 5 });
-            var curData = ExistingDataFolder();
-            if (curData == "") return Fail(log, "未在游戏目录找到 YuanShen_Data / GenshinImpact_Data 等数据文件夹，请确认游戏路径正确");
+            // 先把「要复制什么、包是否完整」查清楚，再动游戏目录：
+            // 替换包缺文件时直接失败，不能先删掉旧服文件再发现包不完整。
+            var sameBinary = (current == ServerKind.Official && target == ServerKind.Bilibili) ||
+                             (current == ServerKind.Bilibili && target == ServerKind.Official);
+            List<CopyItem>? copyPlan = null;
+            if (!sameBinary)
+            {
+                ReportStage("检查替换包完整性", 12);
+
+                // 目标文件清单来自枚举，本身不会“缺文件”；真正要防的是替换包被删空/没下全：
+                // 启动 exe 或 Data 目录缺失时，一旦覆盖就会把游戏变成不可启动状态。
+                var packIssues = new List<string>();
+                var requiredExe = _game.GameExe(target);
+                var requiredData = _game.DataFolder(target);
+                if (!targetSet.Contains(requiredExe)) packIssues.Add(requiredExe);
+                if (!targetRels.Any(r => r.StartsWith(requiredData + Path.DirectorySeparatorChar,
+                        StringComparison.OrdinalIgnoreCase)))
+                    packIssues.Add(requiredData + " 文件夹");
+                if (packIssues.Count > 0)
+                    return FailNow($"资源替换包不完整（{_game.PackServerFolder(target)}）：缺少 " +
+                                   string.Join("、", packIssues) + "。\n请重新生成替换包或检查路径，游戏目录未被改动。");
+
+                var scan = await Task.Run(() =>
+                {
+                    var list = new List<CopyItem>(targetRels.Count);
+                    var missing = new List<string>();
+                    foreach (var rel in targetRels)
+                    {
+                        var src = Path.Combine(packServer, rel);
+                        var fi = new FileInfo(src);
+                        if (!fi.Exists) { missing.Add(rel); continue; }
+                        list.Add(new CopyItem(src, Path.Combine(_gameDir, rel), fi.Length, rel));
+                    }
+                    return (List: list, Missing: missing);
+                }, ct);
+
+                if (scan.Missing.Count > 0)
+                {
+                    var sample = string.Join("\n", scan.Missing.Take(5).Select(m => "  · " + m));
+                    return FailNow($"资源替换包缺少 {scan.Missing.Count} 个文件（可能被杀软隔离或未完整下载）：\n{sample}" +
+                                   (scan.Missing.Count > 5 ? "\n  …" : ""));
+                }
+                copyPlan = scan.List;
+            }
 
             // ---------- 2. 结束游戏进程 ----------
             if (IsGameRunning())
@@ -203,47 +303,66 @@ public sealed class SwitchEngine
             {
                 if (Directory.Exists(targetDataFull))
                 {
-                    return Fail(log, $"同时存在 {curData} 与 {targetData} 两个数据文件夹（上次切换可能未完成）。\n" +
-                                     "请先手动删除容量较小的那个（通常 <2GB 的为残留），只保留约完整容量的文件夹后重试。");
+                    return FailNow($"同时存在 {curData} 与 {targetData} 两个数据文件夹（上次切换可能未完成）。\n" +
+                                   "请先手动删除容量较小的那个（通常 <2GB 的为残留），只保留约完整容量的文件夹后重试。");
                 }
+                markerWritten = TryWriteMarker(marker, target, log);
                 Log($"重命名数据文件夹：{curData} → {targetData}");
                 Directory.Move(curDataFull, targetDataFull);
             }
+            else
+            {
+                markerWritten = TryWriteMarker(marker, target, log);
+            }
 
             // ---------- 4. 清理其他服残留 ----------
-            progress.Report(new SwitchProgress { Stage = "清理其他服残留文件", Percent = 32 });
-            var deleteUnion = officialRels.Concat(intlRels);
-            if (target != ServerKind.Bilibili)
-                deleteUnion = deleteUnion.Concat(BiliSdkRels(targetData));
-            var deleteList = deleteUnion.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            ReportStage("清理其他服残留文件", 30);
+            // BiliSdkRels 内部还会遍历登录框目录，整段判定都放后台，别在 UI 线程展开
+            var deleteList = await Task.Run(() =>
+            {
+                IEnumerable<string> union = officialRels.Concat(intlRels);
+                if (target != ServerKind.Bilibili)
+                    union = union.Concat(BiliSdkRels(targetData));
+                return union.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }, ct);
 
-            // 逐项判定 + 删除是纯 IO 循环（BiliSdkRels 里还嵌套了一次目录遍历），放后台线程
             await Task.Run(() =>
             {
                 foreach (var rel in deleteList)
                 {
-                    if (targetSet.Contains(rel)) continue;
+                    ct.ThrowIfCancellationRequested();
+
+                    // 原神换区会把 YuanShen_Data ↔ GenshinImpact_Data 整个改名。
+                    // 删除清单里的旧路径必须映射到改名后的目录，否则「其他服独有文件」永远删不到。
+                    var effectiveRel = rel;
+                    if (_game.RenameDataFolder && curData != targetData &&
+                        rel.StartsWith(curData + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        effectiveRel = targetData + rel[curData.Length..];
+
+                    if (targetSet.Contains(effectiveRel)) continue;
                     // Persistent 热更一律不删：目标镜像提供的 Persistent 由第 5 步覆盖即可，
                     // 镜像没有的保留在本机（删除会导致客户端跨服时重新下载全部热更）
-                    var relNorm = rel.ToLowerInvariant();
+                    var relNorm = effectiveRel.ToLowerInvariant();
                     if (relNorm.Contains("\\persistent\\") || relNorm.EndsWith("\\persistent")) continue;
-                    var full = Path.Combine(_gameDir, rel);
+                    var full = Path.Combine(_gameDir, effectiveRel);
                     if (File.Exists(full))
                     {
-                        EnsureWritable(full);
+                        FileCopier.EnsureWritable(full);
                         File.Delete(full);
-                        log.Add("删除：" + rel);
+                        lock (log) log.Add("删除：" + effectiveRel);
                     }
                 }
                 if (_game.ExtraDeletes.TryGetValue(target, out var extras))
                     foreach (var rel in extras)
                     {
-                        var full = Path.Combine(_gameDir, Expand(rel, targetData));
+                        ct.ThrowIfCancellationRequested();
+                        var expanded = Expand(rel, targetData);
+                        var full = Path.Combine(_gameDir, expanded);
                         if (File.Exists(full))
                         {
-                            EnsureWritable(full);
+                            FileCopier.EnsureWritable(full);
                             File.Delete(full);
-                            log.Add("删除：" + Expand(rel, targetData));
+                            lock (log) log.Add("删除：" + expanded);
                         }
                     }
             }, ct);
@@ -258,48 +377,39 @@ public sealed class SwitchEngine
                 var persDir = Path.Combine(targetDataFull, "Persistent");
                 if (Directory.Exists(persDir))
                 {
-                    DeleteReadOnlyTree(persDir);
-                    log.Add("删除：Persistent（跨区切换且目标镜像未提供，客户端将自动重新下载热更）");
+                    ReportStage("清理 Persistent", 32);
+                    // 12GB 的星铁 Persistent 删起来要几分钟，必须离开 UI 线程
+                    await Task.Run(() => DeleteReadOnlyTree(persDir, ct), ct);
+                    Log("删除：Persistent（跨区切换且目标镜像未提供，客户端将自动重新下载热更）");
                 }
             }
 
             // ---------- 5. 从替换包镜像覆盖（官服↔B服 二进制相同则跳过） ----------
-            var sameBinary = (current == ServerKind.Official && target == ServerKind.Bilibili) ||
-                             (current == ServerKind.Bilibili && target == ServerKind.Official);
             if (sameBinary)
             {
                 Log("官服/B服 使用同一套游戏文件，跳过文件替换");
             }
             else
             {
-                // 逐个 stat 取大小（上千次 FileInfo）同样放后台
-                var plan = await Task.Run(() =>
-                {
-                    var list = targetRels.Select(rel => new FileOp(
-                        Path.Combine(packServer, rel), Path.Combine(_gameDir, rel), 0, rel)).ToList();
-                    long sum = 0;
-                    foreach (var op in list) sum += new FileInfo(op.Src).Length;
-                    return (Ops: list, Total: sum);
-                }, ct);
-                await CopyWithProgressAsync(plan.Ops, plan.Total, log, p =>
-                    progress.Report(new SwitchProgress
-                    {
-                        Stage = "替换目标服文件",
-                        Percent = 35 + p * 0.45,
-                        Detail = p.ToString("0") + "%",
-                        IsCopyProgress = true,
-                    }), ct);
+                // 改名/删除完成后再查空间：此时目标目录已是最终形态，估算更准
+                await Task.Run(() => FileCopier.EnsureFreeSpace(copyPlan!, _gameDir), ct);
+                await FileCopier.CopyAsync(copyPlan!, p =>
+                        ReportStage("替换目标服文件", 35 + p * 0.45,
+                            p.ToString("0") + "%", isCopyProgress: true),
+                    msg => { lock (log) log.Add(msg); }, ct);
             }
 
             // ---------- 6. B服 SDK 与登录框 ----------
             if (target == ServerKind.Bilibili)
             {
-                progress.Report(new SwitchProgress { Stage = "写入 B 服 SDK 与登录框", Percent = 82 });
-                await InstallBiliSdkAsync(targetData, log, ct);
+                ReportStage("写入 B 服 SDK 与登录框", 82);
+                await InstallBiliSdkAsync(targetData, log, p =>
+                    ReportStage("写入 B 服 SDK 与登录框", 82 + p * 0.08,
+                        p.ToString("0") + "%", isCopyProgress: true), ct);
             }
 
             // ---------- 7. 写 config.ini 渠道 ----------
-            progress.Report(new SwitchProgress { Stage = "写入 config.ini 渠道配置", Percent = 92 });
+            ReportStage("写入 config.ini 渠道配置", 92);
             var srv = _game.Server(target);
             IniFile.WriteValues(Path.Combine(_gameDir, "config.ini"), "general", new Dictionary<string, string>
             {
@@ -310,42 +420,93 @@ public sealed class SwitchEngine
             log.Add($"config.ini：channel={srv.Channel} sub_channel={srv.SubChannel} cps={srv.Cps}");
 
             // ---------- 8. 校验 ----------
+            ReportStage("校验切换结果", 96);
             var after = Detect(out var det2);
-            if (after != target) return Fail(log, "切换后校验未通过（" + det2 + "），请查看日志。");
-            progress.Report(new SwitchProgress { Stage = "完成", Percent = 100 });
+            if (after != target) return FailNow("切换后校验未通过（" + det2 + "），请查看日志。");
+
+            // 标记删不掉就等于“切换未完成”，启动会被一直拦住，所以这里重试几次；
+            // 仍失败时明确告诉用户手动删，而不是假装成功。
+            for (var attempt = 0; attempt < 3 && File.Exists(marker); attempt++)
+            {
+                try { File.Delete(marker); }
+                catch (Exception ex)
+                {
+                    Log("⚠ 无法删除 " + IncompleteMarker + "：" + ex.Message);
+                    await Task.Delay(200, CancellationToken.None);
+                }
+            }
+            if (File.Exists(marker))
+            {
+                log.Add("⚠ 切换已完成，但 " + IncompleteMarker + " 仍然存在，启动游戏会被阻止。");
+                AppLog.WriteLines(log);
+                return new SwitchResult
+                {
+                    Success = false,
+                    Message = "切换已完成，但无法删除 " + IncompleteMarker + "（可能被杀毒软件占用）。\n" +
+                              "请手动删除游戏目录中的该文件后再启动游戏。",
+                    Log = log,
+                    Detected = target,
+                };
+            }
+
+            ReportStage("完成", 100);
             log.Add($"✔ 已切换到 {_game.Server(target).Name}");
             AppLog.WriteLines(log);
             return new SwitchResult { Success = true, Message = $"已切换到{_game.Server(target).Name}", Log = log, Detected = target };
         }
         catch (OperationCanceledException)
         {
+            if (markerWritten)
+                log.Add("⚠ 切换已中断，游戏目录可能不完整（已保留 " + IncompleteMarker + "），请重新切换后再启动游戏");
             log.Add("已取消");
             AppLog.WriteLines(log);
             return new SwitchResult { Success = false, Message = "已取消。", Log = log };
         }
         catch (UnauthorizedAccessException ex)
         {
+            if (markerWritten)
+                log.Add("⚠ 切换未完成，已保留 " + IncompleteMarker + "；请重新切换后再启动游戏。");
             return Fail(log, "没有权限：" + ex.Message + "\n请关闭程序后以管理员身份运行再试。");
         }
         catch (IOException ex)
         {
+            if (markerWritten)
+                log.Add("⚠ 切换未完成，已保留 " + IncompleteMarker + "；请重新切换后再启动游戏。");
             return Fail(log, "文件被占用或 IO 错误：" + ex.Message + "\n请彻底关闭游戏/杀软扫描后重试。");
         }
     }
 
     // ============ 子步骤 ============
 
-    /// <summary>删除目录（游戏会把缓存文件设为只读，先统一清属性再删）。</summary>
-    private static void DeleteReadOnlyTree(string dir)
+    private static bool TryWriteMarker(string marker, ServerKind target, List<string> log)
+    {
+        try
+        {
+            File.WriteAllText(marker,
+                $"target={target}\ntime={DateTime.Now:O}\n");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Add("⚠ 无法写入 " + IncompleteMarker + " 标记：" + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>删除目录（游戏会把缓存文件设为只读，先统一清属性再删）。可在后台线程调用。</summary>
+    private static void DeleteReadOnlyTree(string dir, CancellationToken ct)
     {
         foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
         {
+            ct.ThrowIfCancellationRequested();
             try { File.SetAttributes(f, FileAttributes.Normal); } catch { /* 单个失败不阻断 */ }
         }
+        ct.ThrowIfCancellationRequested();
         Directory.Delete(dir, true);
     }
 
-    private async Task InstallBiliSdkAsync(string targetData, List<string> log, CancellationToken ct)
+    private async Task InstallBiliSdkAsync(string targetData, List<string> log,
+        Action<double> progress, CancellationToken ct)
     {
         var sdkDir = Path.Combine(_gameDir, SdkTargetDir(targetData));
         Directory.CreateDirectory(sdkDir);
@@ -357,12 +518,12 @@ public sealed class SwitchEngine
             .FirstOrDefault(File.Exists);
         if (_game.PackSdkDllName != "" && sdkSrc != null)
         {
-            File.Copy(sdkSrc, dll, true);
-            log.Add("写入 B 服 SDK：" + Path.GetFileName(sdkSrc));
+            await FileCopier.CopySingleAsync(sdkSrc, dll, _game.PackSdkDllName, ct);
+            lock (log) log.Add("写入 B 服 SDK：" + Path.GetFileName(sdkSrc));
         }
         else if (_game.PackSdkDllName != "")
         {
-            log.Add("⚠ 未找到 PCGameSDK.dll 源文件（替换包/旧目录均无），跳过 SDK 写入");
+            lock (log) log.Add("⚠ 未找到 PCGameSDK.dll 源文件（替换包/旧目录均无），跳过 SDK 写入");
         }
 
         // BLPlatform64 登录框：替换包内按游戏命名的目录 → 安装包内置的那份公用目录
@@ -378,21 +539,30 @@ public sealed class SwitchEngine
 
         if (blSrc != null)
         {
-            var ops = new List<FileOp>();
-            long total = 0;
-            foreach (var f in Directory.EnumerateFiles(blSrc, "*", SearchOption.AllDirectories))
+            // 181MB 登录框的枚举 + stat 也别放 UI 线程
+            var (ops, total) = await Task.Run(() =>
             {
-                var rel = Path.GetRelativePath(blSrc, f);
-                var size = new FileInfo(f).Length;    // 只 stat 一次，别在循环里开两次 FileInfo
-                ops.Add(new FileOp(f, Path.Combine(blTarget, rel), size, "BLPlatform64\\" + rel));
-                total += size;
-            }
-            log.Add($"复制 B 服登录框 {ops.Count} 个文件 ← {blSrc}");
-            await CopyWithProgressAsync(ops, total, log, _ => { }, ct);
+                var list = new List<CopyItem>();
+                long sum = 0;
+                foreach (var f in Directory.EnumerateFiles(blSrc, "*", SearchOption.AllDirectories))
+                {
+                    var rel = Path.GetRelativePath(blSrc, f);
+                    var size = new FileInfo(f).Length;    // 只 stat 一次，别在循环里开两次 FileInfo
+                    list.Add(new CopyItem(f, Path.Combine(blTarget, rel), size, "BLPlatform64\\" + rel));
+                    sum += size;
+                }
+                return (list, sum);
+            }, ct);
+
+            if (total > 0) await Task.Run(() => FileCopier.EnsureFreeSpace(ops, _gameDir), ct);
+            lock (log) log.Add($"复制 B 服登录框 {ops.Count} 个文件 ← {blSrc}");
+            await FileCopier.CopyAsync(ops, progress, msg => { lock (log) log.Add(msg); }, ct);
+            progress(100);
         }
         else
         {
-            log.Add("⚠ 未找到 BLPlatform64 登录框源文件夹，B 服登录框可能不完整");
+            lock (log) log.Add("⚠ 未找到 BLPlatform64 登录框源文件夹，B 服登录框可能不完整");
+            progress(100);
         }
 
         string[] Candidates()
@@ -408,78 +578,15 @@ public sealed class SwitchEngine
         return Path.Combine(AppLayout.GamesRoot, _game.DefaultPackDir);
     }
 
-    /// <summary>游戏会给部分文件（如 Persistent）加只读属性，覆盖/删除前先清掉，
-    /// 否则即使是管理员也会被拒绝访问。</summary>
-    private static void EnsureWritable(string path)
-    {
-        if (!File.Exists(path)) return;
-        try
-        {
-            var attrs = File.GetAttributes(path);
-            if ((attrs & FileAttributes.ReadOnly) != 0)
-                File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
-        }
-        catch { /* 清不掉时让后续操作抛出原始错误 */ }
-    }
-
-    /// <summary>
-    /// 并行复制并回报进度。串行复制吃不满 SSD 带宽；进度回调按时间节流，
-    /// 否则每读满一个 buffer 就往 UI 线程 Post 一次（1GB 文件 = 上千次）。
-    /// </summary>
-    private async Task CopyWithProgressAsync(List<FileOp> ops, long total, List<string> log,
-        Action<double> report, CancellationToken ct)
-    {
-        if (ops.Count == 0)
-        {
-            report(100);
-            return;
-        }
-
-        long done = 0;
-        long lastReportMs = -ReportThrottleMs;
-        var reportGate = new object();
-        var sw = Stopwatch.StartNew();
-
-        void ReportProgress()
-        {
-            var now = sw.ElapsedMilliseconds;
-            if (now - Volatile.Read(ref lastReportMs) < ReportThrottleMs) return;
-            lock (reportGate)
-            {
-                if (now - lastReportMs < ReportThrottleMs) return;
-                lastReportMs = now;
-            }
-            report(total == 0 ? 100 : Volatile.Read(ref done) * 100.0 / total);
-        }
-
-        await Parallel.ForEachAsync(ops,
-            new ParallelOptions { MaxDegreeOfParallelism = CopyParallelism, CancellationToken = ct },
-            async (op, token) =>
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(op.Dst)!);
-                EnsureWritable(op.Dst);
-                if (op.Size > 48L * 1024 * 1024)
-                    lock (log) log.Add($"复制 {op.Rel}（{op.Size / 1024.0 / 1024.0:0} MB）");
-
-                // 每个并发任务独占 buffer，不能共用同一块
-                var buffer = new byte[1024 * 1024];
-                await using var src = new FileStream(op.Src, FileMode.Open, FileAccess.Read, FileShare.Read,
-                    4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                await using var dst = new FileStream(op.Dst, FileMode.Create, FileAccess.Write, FileShare.None,
-                    4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                int read;
-                while ((read = await src.ReadAsync(buffer, token)) > 0)
-                {
-                    await dst.WriteAsync(buffer.AsMemory(0, read), token);
-                    Interlocked.Add(ref done, read);
-                    ReportProgress();
-                }
-            });
-
-        report(100);   // 收尾，确保进度条到底
-    }
-
     // ============ 工具 ============
+
+    private static bool IsUnder(string path, string dir)
+    {
+        var d = Path.TrimEndingDirectorySeparator(dir);
+        if (d.EndsWith(Path.DirectorySeparatorChar) || d.EndsWith(Path.AltDirectorySeparatorChar))
+            return path.StartsWith(d, StringComparison.OrdinalIgnoreCase);
+        return path.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
 
     private List<string> MirrorFiles(string dir)
     {
@@ -514,8 +621,6 @@ public sealed class SwitchEngine
             if (Directory.Exists(Path.Combine(_gameDir, d))) return d;
         return "";
     }
-
-    private static ServerKind Other(ServerKind k) => k == ServerKind.International ? ServerKind.Official : ServerKind.International;
 
     private static SwitchResult Fail(List<string> log, string msg)
     {

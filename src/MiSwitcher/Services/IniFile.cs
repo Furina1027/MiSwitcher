@@ -63,9 +63,13 @@ public static class IniFile
     /// <summary>改写 [general] 节中的指定键（不存在则追加），保留其余内容。</summary>
     public static void WriteValues(string file, string section, IEnumerable<KeyValuePair<string, string>> updates)
     {
-        var lines = File.Exists(file)
-            ? ReadAllLines(file).ToList()
-            : new List<string>();
+        // 读一次同时拿到编码，写回时保持原文件编码/BOM，不把 GBK 老配置整体转成 UTF-8
+        var doc = File.Exists(file)
+            ? ReadDocument(file)
+            : new IniDocument(Array.Empty<string>(), new UTF8Encoding(false));
+        var lines = doc.Lines.ToList();
+        // 原文结尾的换行会被 Split 成空串；不裁掉的话每次改写都会在文件末尾多一个空行
+        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
 
         var wanted = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kv in updates) wanted[kv.Key] = kv.Value;
@@ -104,16 +108,64 @@ public static class IniFile
             if (handled.Add(kv.Key))
                 lines.Add($"{kv.Key}={kv.Value}");
 
-        File.WriteAllText(file, string.Join(Environment.NewLine, lines) + Environment.NewLine, Encoding.UTF8);
+        WriteAtomic(file, lines.Count == 0 ? "" :
+            string.Join(Environment.NewLine, lines) + Environment.NewLine, doc.Encoding);
     }
 
-    private static string[] ReadAllLines(string file)
+    private readonly record struct IniDocument(string[] Lines, Encoding Encoding);
+
+    private static string[] ReadAllLines(string file) => ReadDocument(file).Lines;
+
+    private static IniDocument ReadDocument(string file)
     {
         var bytes = File.ReadAllBytes(file);
-        var text = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
-            ? Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3)
-            : TryDecode(bytes, Encoding.UTF8) ?? TryDecode(bytes, Encoding.GetEncoding("GBK")) ?? Encoding.Default.GetString(bytes);
-        return text.Replace("\r\n", "\n").Split('\n');
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return new IniDocument(Split(Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3)), Encoding.UTF8);
+
+        var utf8 = new UTF8Encoding(false);
+        var text = TryDecode(bytes, utf8);
+        if (text != null) return new IniDocument(Split(text), utf8);
+
+        var gbk = Encoding.GetEncoding("GBK");
+        text = TryDecode(bytes, gbk);
+        if (text != null) return new IniDocument(Split(text), gbk);
+
+        return new IniDocument(Split(Encoding.Default.GetString(bytes)), Encoding.Default);
+    }
+
+    private static string[] Split(string text) =>
+        text.Replace("\r\n", "\n").Split('\n');
+
+    /// <summary>
+    /// 先写同目录 .tmp 再替换，写入中途崩溃不会留下半截 config.ini。
+    /// </summary>
+    private static void WriteAtomic(string file, string text, Encoding encoding)
+    {
+        var tmp = file + ".tmp";
+        try
+        {
+            try
+            {
+                if (File.Exists(file))
+                {
+                    var attrs = File.GetAttributes(file);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(file, attrs & ~FileAttributes.ReadOnly);
+                }
+            }
+            catch
+            {
+                // 清不掉时让后面的写入抛出原始错误
+            }
+
+            File.WriteAllText(tmp, text, encoding);
+            File.Move(tmp, file, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 忽略清理失败 */ }
+            throw;
+        }
     }
 
     private static string? TryDecode(byte[] bytes, Encoding enc)

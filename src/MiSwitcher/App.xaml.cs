@@ -12,21 +12,41 @@ namespace MiSwitcher;
 
 public partial class App : Application
 {
+    private const string SingleInstanceName = @"Local\MiSwitcher.SingleInstance";
     private ServiceProvider? _services;
+    private Mutex? _singleInstance;
+    private bool _ownsSingleInstance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        _singleInstance = new Mutex(true, SingleInstanceName, out _ownsSingleInstance);
+        if (!_ownsSingleInstance)
+        {
+            MessageBox.Show("米家三合一切换器已经在运行。\n同一个游戏目录同时只允许一个实例操作，请切到已打开的窗口。",
+                "米家三合一切换器", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
 
         // 旧切换器配置文件为 GBK 编码，.NET Core 需注册代码页提供程序
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
         DispatcherUnhandledException += (_, args) =>
         {
+            AppLog.Write("界面异常：" + Dump(args.Exception));
             MessageBox.Show(Dump(args.Exception), "米家三合一切换器",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            AppLog.Write("后台任务异常：" + args.Exception);
+            args.SetObserved();
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            AppLog.Write("未处理异常：" + args.ExceptionObject + "\n" + (args.ExceptionObject as Exception)?.StackTrace);
 
         var services = new ServiceCollection();
         ConfigureServices(services);
@@ -47,6 +67,7 @@ public partial class App : Application
         services.AddSingleton<IPackGenerator, PackGenerator>();
         services.AddSingleton<INavigationViewPageProvider, PageProvider>();
         services.AddSingleton<INavigationService, NavigationService>();
+        services.AddSingleton<OperationGate>();
 
         services.AddSingleton<DashboardViewModel>();
         services.AddSingleton<MainWindowViewModel>();
@@ -64,7 +85,16 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { _services?.GetService<AppSettings>()?.Flush(); }
+        catch { /* 退出路径不抛异常 */ }
         _services?.Dispose();
+
+        if (_ownsSingleInstance)
+        {
+            try { _singleInstance?.ReleaseMutex(); } catch { /* 已释放 */ }
+        }
+        _singleInstance?.Dispose();
+
         base.OnExit(e);
     }
 

@@ -111,6 +111,9 @@ public sealed class PackGenerator : IPackGenerator
         {
             // python 会派生线程池下载 chunk，只杀父进程会留下一堆孤儿线程继续写盘
             try { proc.Kill(true); } catch { /* 已退出 */ }
+            // 输出管道随进程结束而关闭，读取任务会因为取消而抛 OCE；
+            // 这里一并吃掉，避免留下未观察的任务异常
+            try { await pumps; } catch { /* 已取消 */ }
             throw;
         }
 

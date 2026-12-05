@@ -151,14 +151,14 @@
                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="Dismiss24" FontSize="13" VerticalAlignment="Center" />
-                        <TextBlock Text="取消切换" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="取消操作" Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Style="{StaticResource GlassButton}" Command="{Binding LaunchCommand}"
-                        IsEnabled="{Binding IsConfigured}">
+                        IsEnabled="{Binding CanLaunch}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="Play24" FontSize="13" VerticalAlignment="Center" />
                         <TextBlock Text="启动游戏" Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -171,13 +171,14 @@
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding CollectPersistentCommand}"
-                        IsEnabled="{Binding IsConfigured}">
+                        IsEnabled="{Binding CanCollectPersistent}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="Save24" FontSize="13" VerticalAlignment="Center" />
                         <TextBlock Text="采集 Persistent" Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding RefreshStatusCommand}">
+                <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding RefreshStatusCommand}"
+                        IsEnabled="{Binding CanRefresh}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="ArrowSync24" FontSize="13" VerticalAlignment="Center" />
                         <TextBlock Text="重新检测" Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -192,9 +193,9 @@
         </Grid>
 
         <!-- ============ 进度与阶段文字 ============ -->
-        <StackPanel Grid.Row="2" Margin="2,16,2,0"
-                    Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}">
-            <ProgressBar Style="{StaticResource SlimProgress}" Value="{Binding Progress}" Maximum="100" />
+        <StackPanel Grid.Row="2" Margin="2,16,2,0">
+            <ProgressBar Style="{StaticResource SlimProgress}" Value="{Binding Progress}" Maximum="100"
+                         Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}" />
             <TextBlock Text="{Binding StageText}"
                        Margin="2,10,0,0"
                        FontSize="{StaticResource FsSmall}"

@@ -48,12 +48,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly DashboardViewModel _dashboard;
     private readonly IDialogService _dialogs;
+    private readonly OperationGate _gate;
 
-    public SettingsViewModel(AppSettings settings, DashboardViewModel dashboard, IDialogService dialogs)
+    public SettingsViewModel(AppSettings settings, DashboardViewModel dashboard, IDialogService dialogs,
+        OperationGate gate)
     {
         _settings = settings;
         _dashboard = dashboard;
         _dialogs = dialogs;
+        _gate = gate;
         Reload();
     }
 
@@ -74,6 +77,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsync()
     {
+        if (_gate.IsBusy)
+        {
+            await _dialogs.AlertAsync("有操作正在进行", "切换、采集 Persistent 或生成替换包尚未结束，请完成后再修改路径。",
+                DialogKind.Info);
+            return;
+        }
+
         foreach (var e in Editors)
         {
             e.Settings.GamePath = e.GamePath.Trim();
@@ -81,6 +91,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         _settings.CleanPersistentOnRegionSwitch = CleanPersistentOnRegionSwitch;
         _settings.Save();
+        _settings.Flush();
         _dashboard.RefreshStatus();
         await _dialogs.AlertAsync("已保存", "游戏目录与资源替换包路径已更新。", DialogKind.Info);
     }

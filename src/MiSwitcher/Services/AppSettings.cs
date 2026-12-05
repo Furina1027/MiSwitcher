@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using MiSwitcher.Models;
 
 namespace MiSwitcher.Services;
@@ -15,6 +16,17 @@ public sealed class GameSettings
 
 public sealed class AppSettings
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private readonly object _saveGate = new();
+    private readonly object _writeGate = new();
+    private Timer? _saveTimer;
+    private string? _pendingJson;
+
     public string CurrentGameId { get; set; } = "genshin";
     // 默认皮肤为安装包内置的芙芙背景（相对文件名，FillDefaults 时解析为绝对路径）
     public string SkinFile { get; set; } = "芙芙·当前背景.png";
@@ -37,44 +49,106 @@ public sealed class AppSettings
         {
             if (File.Exists(FilePath))
             {
-                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath));
+                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions);
                 if (s != null)
                 {
+                    s.Games ??= new();
                     s.FillDefaults();
                     return s;
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // 配置损坏时回退默认
+            // 配置损坏时先备份，避免用户路径被下一次保存覆盖后无法找回
+            AppLog.Write("读取配置失败，已备份并回退默认值：" + ex.Message);
+            TryBackupCorrupt();
         }
         var fresh = new AppSettings();
         fresh.FillDefaults();
         return fresh;
     }
 
+    /// <summary>
+    /// 安排一次延迟保存。滑杆拖动、切游戏等高频调用只序列化一次，
+    /// 500ms 内合并为一次磁盘写入；退出或点「保存」时用 Flush 立即落盘。
+    /// </summary>
     public void Save()
     {
         try
         {
-            var json = JsonSerializer.Serialize(this, new JsonSerializerOptions
+            var json = JsonSerializer.Serialize(this, JsonOptions);
+            lock (_saveGate)
             {
-                WriteIndented = true,
-                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            });
-            File.WriteAllText(FilePath, json);
+                _pendingJson = json;
+                _saveTimer ??= new Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
+                _saveTimer.Change(500, Timeout.Infinite);
+            }
         }
         catch (Exception ex)
         {
-            // 写不进去不该让程序崩（安装目录只读 / 杀软拦截 / 权限不足）。
-            // SelectGame 每次都存盘，这里抛出会直接顶到全局异常处理弹框。
             AppLog.Write("保存配置失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>立即把挂起的配置写入磁盘（退出程序、设置页保存时调用）。</summary>
+    public void Flush()
+    {
+        string? json;
+        lock (_saveGate)
+        {
+            _saveTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+            json = _pendingJson;
+            _pendingJson = null;
+        }
+        if (json == null) return;
+
+        lock (_writeGate)
+        {
+            try
+            {
+                WriteAtomic(json);
+            }
+            catch (Exception ex)
+            {
+                // 写不进去不该让程序崩（安装目录只读 / 杀软拦截 / 权限不足）。
+                AppLog.Write("保存配置失败：" + ex.Message);
+            }
+        }
+    }
+
+    private static void WriteAtomic(string json)
+    {
+        var tmp = FilePath + ".tmp";
+        try
+        {
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 忽略清理失败 */ }
+            throw;
+        }
+    }
+
+    private static void TryBackupCorrupt()
+    {
+        try
+        {
+            if (!File.Exists(FilePath)) return;
+            var bak = FilePath + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            File.Move(FilePath, bak, overwrite: true);
+        }
+        catch
+        {
+            // 备份失败不阻断启动
         }
     }
 
     public GameSettings Game(string id)
     {
+        Games ??= new();
         if (!Games.TryGetValue(id, out var gs))
         {
             gs = new GameSettings();

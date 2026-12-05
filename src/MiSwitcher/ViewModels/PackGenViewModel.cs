@@ -39,13 +39,21 @@ public sealed partial class PackGenViewModel : ObservableObject
     private readonly IPackGenerator _generator;
     private readonly IDialogService _dialogs;
     private readonly DashboardViewModel _dashboard;
+    private readonly OperationGate _gate;
     private CancellationTokenSource? _cts;
 
-    public PackGenViewModel(IPackGenerator generator, IDialogService dialogs, DashboardViewModel dashboard)
+    public PackGenViewModel(IPackGenerator generator, IDialogService dialogs, DashboardViewModel dashboard,
+        OperationGate gate)
     {
         _generator = generator;
         _dialogs = dialogs;
         _dashboard = dashboard;
+        _gate = gate;
+        _gate.StateChanged += () => OnPropertyChanged(nameof(CanRun));
+        _gate.CancelRequested += () =>
+        {
+            try { _cts?.Cancel(); } catch (ObjectDisposedException) { /* 刚好结束 */ }
+        };
 
         Games.Add(new PackGenGameViewModel("hk4e", "原神"));
         Games.Add(new PackGenGameViewModel("hkrpg", "星穹铁道"));
@@ -97,7 +105,11 @@ public sealed partial class PackGenViewModel : ObservableObject
     public bool HasLog => LogLines.Count > 0;
 
     /// <summary>环境就绪且没有任务在跑时才允许点「开始生成」。</summary>
-    public bool CanRun => IsEnvironmentReady && !IsBusy;
+    public bool CanRun => IsEnvironmentReady && !IsBusy && !_gate.IsBusy;
+
+    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanRun));
+
+    partial void OnIsEnvironmentReadyChanged(bool value) => OnPropertyChanged(nameof(CanRun));
 
     private string SideValue => SelectedSideIndex switch
     {
@@ -109,9 +121,17 @@ public sealed partial class PackGenViewModel : ObservableObject
     [RelayCommand]
     private async Task ProbeAsync()
     {
-        var probe = await _generator.ProbeAsync();
-        EnvironmentText = probe.Message;
-        IsEnvironmentReady = probe.Ready;
+        try
+        {
+            var probe = await _generator.ProbeAsync();
+            EnvironmentText = probe.Message;
+            IsEnvironmentReady = probe.Ready;
+        }
+        catch (Exception ex)
+        {
+            EnvironmentText = "检测 Python 环境失败：" + ex.Message;
+            IsEnvironmentReady = false;
+        }
     }
 
     [RelayCommand]
@@ -130,6 +150,13 @@ public sealed partial class PackGenViewModel : ObservableObject
             EnvironmentText = probe.Message;
             IsEnvironmentReady = false;
             await _dialogs.AlertAsync("环境未就绪", probe.Message, DialogKind.Error);
+            return;
+        }
+
+        if (!_gate.TryEnter())
+        {
+            await _dialogs.AlertAsync("有操作正在进行", "切换、采集 Persistent 或生成替换包尚未结束，请稍后再试。",
+                DialogKind.Info);
             return;
         }
 
@@ -183,6 +210,7 @@ public sealed partial class PackGenViewModel : ObservableObject
             cts.Dispose();
             _cts = null;
             IsBusy = false;
+            _gate.Exit();
         }
 
         if (exitCode == 0)

@@ -17,11 +17,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISkinApplier
 {
     private readonly AppSettings _settings;
     private readonly DashboardViewModel _dashboard;
+    private readonly OperationGate _gate;
 
-    public MainWindowViewModel(AppSettings settings, DashboardViewModel dashboard)
+    public MainWindowViewModel(AppSettings settings, DashboardViewModel dashboard, OperationGate gate)
     {
         _settings = settings;
         _dashboard = dashboard;
+        _gate = gate;
 
         var navContent = (DataTemplate)Application.Current.FindResource("GameNavContentTemplate");
 
@@ -81,6 +83,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISkinApplier
     /// </summary>
     public void HandleNavSelection(object? selected)
     {
+        // 切换/采集/生成进行中不允许跳页，避免用户在文件操作未结束时切游戏或改设置
+        if (_gate.IsBusy) return;
         if (selected is not NavigationViewItem { Tag: string gameId }) return;
         var game = _dashboard.Games.FirstOrDefault(g => g.Id == gameId);
         if (game != null && !ReferenceEquals(game, _dashboard.Current)) _dashboard.SelectGame(game);
