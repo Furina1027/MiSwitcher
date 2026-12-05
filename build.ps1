@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
 Pop-Location
 
 New-Item -ItemType Directory -Force "$root\publish" | Out-Null
-Copy-Item "$root\src\MiSwitcher\bin\Release\net9.0-windows\win-x64\publish\米家三合一切换器.exe" "$root\publish\" -Force
+Copy-Item "$root\src\MiSwitcher\bin\Release\net10.0-windows\win-x64\publish\米家三合一切换器.exe" "$root\publish\" -Force
 
 # Inno Setup 位置：优先 $env:ISCC，其次常见的三处安装路径
 $iscc = @(

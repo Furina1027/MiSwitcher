@@ -1,0 +1,221 @@
+<UserControl x:Class="MiSwitcher.Views.Pages.DashboardPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:vm="clr-namespace:MiSwitcher.ViewModels"
+      xmlns:ctl="clr-namespace:MiSwitcher.Views.Controls"
+      mc:Ignorable="d"
+      d:DataContext="{d:DesignInstance Type=vm:DashboardViewModel}"
+      FontFamily="Microsoft YaHei UI"
+      TextOptions.TextFormattingMode="Ideal">
+
+    <Grid Margin="{StaticResource PageMargin}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ============ 顶部：当前游戏状态 + 三服选择 ============ -->
+        <Border Grid.Row="0" Style="{StaticResource GlassPanel}" Padding="{StaticResource PanelPadding}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="{StaticResource FsDisplay}"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimary}"
+                               Effect="{StaticResource TextShadow}" />
+                    <TextBlock Text="{Binding Subtitle}"
+                               FontSize="{StaticResource FsBody}"
+                               Foreground="{StaticResource TextSecondary}"
+                               VerticalAlignment="Bottom"
+                               Margin="14,0,0,6" />
+                </StackPanel>
+
+                <!-- 状态 chip -->
+                <WrapPanel Margin="0,14,0,0">
+                    <Border Style="{StaticResource AccentChipBorder}" Margin="0" ToolTip="{Binding CurrentServerDetail}">
+                        <TextBlock Text="{Binding CurrentServerText}"
+                                   FontSize="{StaticResource FsSmall}"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource Accent}"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <Border Style="{StaticResource ChipBorder}">
+                        <TextBlock Style="{StaticResource ChipText}" Text="{Binding GameVersionText}" />
+                    </Border>
+                    <Border Margin="8,0,0,0" VerticalAlignment="Center">
+                        <Border.Style>
+                            <Style TargetType="Border" BasedOn="{StaticResource ChipBorder}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsVersionMismatch}" Value="True">
+                                        <Setter Property="Background" Value="#26E8B45A" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource Warning}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Style="{StaticResource ChipText}" Text="{Binding PackVersionText}" />
+                    </Border>
+                    <Border Style="{StaticResource ChipBorder}"
+                            Background="#26E8736F" BorderBrush="{StaticResource Danger}"
+                            Visibility="{Binding IsConfigured, Converter={StaticResource InverseBoolToVis}}">
+                        <TextBlock Style="{StaticResource ChipText}" Text="路径未配置" />
+                    </Border>
+                </WrapPanel>
+
+                <TextBlock Text="选择要切换到的服务器"
+                           Style="{StaticResource PanelHeading}"
+                           Margin="2,24,0,12" />
+
+                <!-- 三张卡片：外层负边距抵消卡片自身间距，让左右边缘与面板内边距对齐 -->
+                <ItemsControl ItemsSource="{Binding ServerCards}" Margin="-6,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="3" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource ServerCardButton}"
+                                    Margin="6,0"
+                                    IsEnabled="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBool}}"
+                                    Command="{Binding DataContext.SelectCardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Style="{StaticResource ServerDot}" Margin="0,0,10,0" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding Name}"
+                                                   FontSize="{StaticResource FsTitle}"
+                                                   FontWeight="Bold"
+                                                   Foreground="{StaticResource TextPrimary}"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <Border Grid.Column="2"
+                                                Style="{StaticResource AccentBadge}"
+                                                Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="当前"
+                                                       FontSize="{StaticResource FsCaption}"
+                                                       FontWeight="Bold"
+                                                       Foreground="{DynamicResource Accent}" />
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Text="{Binding LoginDesc}"
+                                               FontSize="{StaticResource FsSmall}"
+                                               Foreground="{StaticResource TextSecondary}"
+                                               Margin="22,0,0,0"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Hint}"
+                                               FontSize="{StaticResource FsCaption}"
+                                               Margin="22,10,0,0"
+                                               TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource TextDim}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsTarget}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- ============ 操作条 ============ -->
+        <Grid Grid.Row="1" Margin="2,18,2,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button Style="{StaticResource AccentButton}"
+                        Background="{Binding SwitchBackground}"
+                        Content="{Binding SwitchButtonText}"
+                        Command="{Binding SwitchCommand}"
+                        IsEnabled="{Binding CanSwitch}" />
+                <Button Style="{StaticResource GlassButton}"
+                        Margin="12,0,0,0"
+                        Command="{Binding CancelSwitchCommand}"
+                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="Dismiss24" FontSize="13" VerticalAlignment="Center" />
+                        <TextBlock Text="取消切换" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource GlassButton}" Command="{Binding LaunchCommand}"
+                        IsEnabled="{Binding IsConfigured}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="Play24" FontSize="13" VerticalAlignment="Center" />
+                        <TextBlock Text="启动游戏" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding OpenGameDirCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="FolderOpen24" FontSize="13" VerticalAlignment="Center" />
+                        <TextBlock Text="游戏目录" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding CollectPersistentCommand}"
+                        IsEnabled="{Binding IsConfigured}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="Save24" FontSize="13" VerticalAlignment="Center" />
+                        <TextBlock Text="采集 Persistent" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding RefreshStatusCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="ArrowSync24" FontSize="13" VerticalAlignment="Center" />
+                        <TextBlock Text="重新检测" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource LinkButton}"
+                        Margin="6,0,0,0"
+                        VerticalAlignment="Center"
+                        Content="{Binding LogToggleText}"
+                        Command="{Binding ToggleLogCommand}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ============ 进度与阶段文字 ============ -->
+        <StackPanel Grid.Row="2" Margin="2,16,2,0"
+                    Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}">
+            <ProgressBar Style="{StaticResource SlimProgress}" Value="{Binding Progress}" Maximum="100" />
+            <TextBlock Text="{Binding StageText}"
+                       Margin="2,10,0,0"
+                       FontSize="{StaticResource FsSmall}"
+                       TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStageError}" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource Danger}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+
+        <!-- ============ 日志 ============ -->
+        <Border Grid.Row="3" Style="{StaticResource GlassPanel}" Margin="0,16,0,0" Padding="18,14"
+                Visibility="{Binding ShowLog, Converter={StaticResource BoolToVis}}">
+            <ctl:LogPanel Lines="{Binding LogLines}" />
+        </Border>
+    </Grid>
+</UserControl>

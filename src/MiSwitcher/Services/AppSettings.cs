@@ -22,6 +22,12 @@ public sealed class AppSettings
     public Dictionary<string, GameSettings> Games { get; set; } = new();
     public bool ShowLog { get; set; } = true;
 
+    /// <summary>
+    /// 跨区（国服 ↔ 国际服）切换时清掉目标镜像未提供的 Persistent。默认关闭：
+    /// 保留残留能省掉重新下载热更，只有遇到 4214 之类的身份残留问题时才需要打开。
+    /// </summary>
+    public bool CleanPersistentOnRegionSwitch { get; set; }
+
     [JsonIgnore]
     public static string FilePath { get; } = Path.Combine(AppContext.BaseDirectory, "config.json");
 

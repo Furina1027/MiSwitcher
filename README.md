@@ -1,6 +1,6 @@
 # 米家三合一切换器
 
-原神 / 星穹铁道 / 绝区零 —— 三服（米哈游官服 · B服 · 国际服）一键切换器，含全局皮肤系统（.NET 9 / WPF）。
+原神 / 星穹铁道 / 绝区零 —— 三服（米哈游官服 · B服 · 国际服）一键切换器，含全局皮肤系统（.NET 10 / WPF）。
 
 ## 下载
 
@@ -12,8 +12,9 @@
 - **三服切换**：官服 ↔ B服 ↔ 国际服，自动完成 文件替换 → 配置改写 → 校验；过程中可随时「取消切换」
 - **自动检测**：读取游戏 `config.ini` 的 `channel / sub_channel / cps` 判定当前服务器，同时显示游戏版本与替换包版本
 - **B 服组件自动处理**：切到 B 服自动写入 `PCGameSDK.dll` 并复制 `BLPlatform64` 登录框；切离自动删除
-- **采集 Persistent**：进入某服务器等热更下载完成后，一键把 `Persistent` 文件夹采集进对应镜像，跨区切换不再重新下载热更；引擎对 Persistent 零删除（镜像有什么就覆盖什么）
-- **全局皮肤**：背景支持 PNG/JPG/GIF 动图（`背景图` 文件夹），默认按游戏主题色渐变；皮肤弹窗内可调「背景不透明度」
+- **采集 Persistent**：进入某服务器等热更下载完成后，一键把 `Persistent` 文件夹采集进对应镜像，跨区切换不再重新下载热更；引擎默认对 Persistent 零删除（镜像有什么就覆盖什么），遇到 4214 这类身份残留问题时可在「游戏路径设置 → 高级」打开跨区清理
+- **生成替换包**：内置可视化页面，勾选游戏 / 服区 / 代理后一键调用 `tools\gen_pack.py`，实时回显进度与日志，支持断点续传与中途取消
+- **全局皮肤**：背景支持 PNG/JPG/GIF 动图（`背景图` 文件夹），默认按游戏主题色渐变；「切换器皮肤」页可调「背景不透明度」
 - **路径设置**：游戏目录与资源替换包目录可视配置，首次启动自动从旧切换器的 `konfig.ini / xonfig.ini` 继承游戏路径
 - **默认管理员权限启动**：切换需要移动/删除游戏文件与结束进程，清单已声明 `requireAdministrator`
 
@@ -42,7 +43,8 @@
 - **B服组件**：`PCGameSDK.dll`（三游戏共用同一份，安装包内置）与 `BLPlatform64` 登录框
 - **Persistent**（可选）：由「采集 Persistent」按钮或手动放入，跨区切换时随镜像生效
 
-游戏更新后用脚本重新生成镜像（CN + 国际服，约 5~6 GB 下载）：
+游戏更新后重新生成镜像（CN + 国际服，约 5~6 GB 下载）。推荐直接在切换器左侧「生成替换包」页操作，
+页面会自动检测 Python 与 `zstandard` 是否就绪；也可以命令行调用：
 
 ```powershell
 python tools\gen_pack.py
@@ -58,7 +60,7 @@ B服组件原样保留。输出位置自动定位切换器安装目录，也可�
 
 1. 读 `config.ini` 的 `cps` 判定当前服
 2. （仅原神）把数据文件夹改名：`YuanShen_Data ↔ GenshinImpact_Data`
-3. 删除其他服残留（如 B 服 SDK DLL、登录框、原神国际服多余的 `hdiffz.dll`；Persistent 一律保留）
+3. 删除其他服残留（如 B 服 SDK DLL、登录框、原神国际服多余的 `hdiffz.dll`；Persistent 默认保留，可在「游戏路径设置 → 高级」开启跨区清理）
 4. 从镜像覆盖游戏目录（官服 ↔ B 服二进制相同，跳过文件复制）
 5. 目标服为 B 服时：写入 `PCGameSDK.dll` + 复制 `BLPlatform64` 登录框到游戏 Plugins 目录
 6. 改写 `config.ini` 的 `channel / sub_channel / cps`：
@@ -86,10 +88,10 @@ B服组件原样保留。输出位置自动定位切换器安装目录，也可�
 
 | 工具 | 用途 | 说明 |
 |---|---|---|
-| .NET 9 SDK | 编译主程序（WPF） | [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/9.0) |
+| .NET 10 SDK | 编译主程序（WPF） | [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | Inno Setup 6.3+ | 制作安装包 | 自动探测常见安装位置，也可用 `$env:ISCC` 指定 |
 | Git LFS | clone/提交 时还原大文件 | Git for Windows 自带，首次使用前执行一次 `git lfs install` |
-| Python 3.10+（可选） | 替换包生成脚本 | 需 `pip install zstandard` |
+| Python 3.10+（可选） | 「生成替换包」页 / 替换包生成脚本 | 需 `pip install zstandard`，并加入 PATH |
 
 > `assets\替换包内置\` 下的 B服组件（`libcef.dll` 112MB 等）全部由 Git LFS 管理：
 > 未装 LFS 时 clone 下来只是指针文本，执行 `git lfs install && git lfs pull` 即可还原。
@@ -128,7 +130,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 cd src\MiSwitcher
 dotnet publish -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
-copy .\bin\Release\net9.0-windows\win-x64\publish\米家三合一切换器.exe ..\..\publish\
+copy .\bin\Release\net10.0-windows\win-x64\publish\米家三合一切换器.exe ..\..\publish\
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.0.0 ..\..\installer.iss
 ```
 
@@ -149,6 +151,29 @@ git push origin v1.0.1
 ### 替换包生成（可选）
 
 给镜像补齐/更新两服差异文件用，用法见上方「资源替换包」一节。
+GUI 页只是把 `tools\gen_pack.py` 包成可视化操作，下载与校验逻辑仍在脚本里，改脚本无需改界面。
+
+## 界面结构
+
+单项目 + 文件夹分层，MVVM（CommunityToolkit.Mvvm）+ WPF-UI 4.3 Fluent 控件，DI 由
+`Microsoft.Extensions.DependencyInjection` 承载。
+
+```
+src/MiSwitcher/
+├── App.xaml(.cs)          DI 容器 + 主题初始化 + 全局异常
+├── Models/                GameCatalog / LogLine
+├── Services/              切换引擎、配置、日志、Python 宿主、对话框
+├── ViewModels/            MainWindow / Dashboard / GameItem / ServerCard / Skins / Settings / PackGen
+├── Views/
+│   ├── MainWindow.xaml    壳：TitleBar + NavigationView + 皮肤层
+│   ├── Pages/             Dashboard / Skins / Settings / PackGen
+│   └── Controls/          LogPanel（虚拟化 + 自动滚底）
+├── Themes/                Tokens.xaml（设计令牌）/ Controls.xaml（控件样式）
+└── Converters/
+```
+
+配色、字号、间距、圆角全部收敛在 `Themes/Tokens.xaml`，换肤只改这一个文件；
+动效由 XAML Trigger + Storyboard 驱动，不再有 C# 侧的补间辅助函数。
 
 ## 致谢
 

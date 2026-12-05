@@ -1,0 +1,131 @@
+<UserControl x:Class="MiSwitcher.Views.Pages.SkinsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:vm="clr-namespace:MiSwitcher.ViewModels"
+      mc:Ignorable="d"
+      d:DataContext="{d:DesignInstance Type=vm:SkinsViewModel}"
+      FontFamily="Microsoft YaHei UI"
+      TextOptions.TextFormattingMode="Ideal">
+
+    <Grid Margin="{StaticResource PageMargin}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Border Style="{StaticResource GlassPanel}" Padding="{StaticResource PanelPadding}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 标题行 -->
+                <Grid Grid.Row="0">
+                    <StackPanel>
+                        <TextBlock Text="切换器皮肤"
+                                   FontSize="{StaticResource FsDisplay}"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource TextPrimary}"
+                                   Effect="{StaticResource TextShadow}" />
+                        <TextBlock Text="把图片或 GIF 放进安装目录下的「背景图」文件夹即可出现在这里"
+                                   FontSize="{StaticResource FsBody}"
+                                   Foreground="{StaticResource TextSecondary}"
+                                   Margin="2,8,0,0" />
+                    </StackPanel>
+                    <Button Style="{StaticResource GlassButton}"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Command="{Binding ReloadCommand}">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="ArrowSync24" FontSize="13" VerticalAlignment="Center" />
+                            <TextBlock Text="重新扫描" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <!-- 不透明度 -->
+                <Grid Grid.Row="1" Margin="2,26,2,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="皮肤不透明度"
+                               FontSize="{StaticResource FsBody}"
+                               Foreground="{StaticResource TextSecondary}"
+                               VerticalAlignment="Center" />
+                    <Slider Grid.Column="1"
+                            Style="{StaticResource FancySlider}"
+                            Margin="18,0,18,0"
+                            Minimum="0.3" Maximum="1"
+                            Value="{Binding Opacity}" />
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding Opacity, StringFormat={}{0:P0}}"
+                               FontSize="{StaticResource FsBody}"
+                               Foreground="{DynamicResource Accent}"
+                               VerticalAlignment="Center"
+                               MinWidth="44"
+                               TextAlignment="Right" />
+                </Grid>
+
+                <!-- 皮肤卡片 -->
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Skins}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource NoChromeButton}"
+                                        Width="196" Height="118"
+                                        Margin="0,0,12,12"
+                                        ToolTip="{Binding Tooltip}"
+                                        Command="{Binding DataContext.PickCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}">
+                                    <Border Style="{StaticResource SkinCard}">
+                                        <Grid>
+                                            <!-- 「不使用皮肤」格：Thumbnail 为空 -->
+                                            <Border Background="#FF2A2E3A" />
+                                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                            <Border Height="40" VerticalAlignment="Bottom" Background="{StaticResource BottomScrim}" />
+                                            <TextBlock Text="{Binding Name}"
+                                                       FontSize="{StaticResource FsCaption}"
+                                                       Foreground="White"
+                                                       Margin="10,0,10,7"
+                                                       HorizontalAlignment="Left"
+                                                       VerticalAlignment="Bottom"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <!-- 选中角标 -->
+                                            <Border Width="24" Height="24" CornerRadius="12"
+                                                    Background="{DynamicResource Accent}"
+                                                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                    Margin="0,8,8,0"
+                                                    Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}">
+                                                <ui:SymbolIcon Symbol="Checkmark24"
+                                                               FontSize="13"
+                                                               Foreground="{DynamicResource OnAccent}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                            </Border>
+                                            <!-- 选中描边 -->
+                                            <Border x:Name="Ring"
+                                                    CornerRadius="{StaticResource RadiusSmall}"
+                                                    BorderThickness="2"
+                                                    BorderBrush="{DynamicResource Accent}"
+                                                    Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}" />
+                                        </Grid>
+                                    </Border>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

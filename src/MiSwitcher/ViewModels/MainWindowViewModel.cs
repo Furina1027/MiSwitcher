@@ -1,0 +1,156 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MiSwitcher.Services;
+using MiSwitcher.Views.Pages;
+using Wpf.Ui.Controls;
+
+namespace MiSwitcher.ViewModels;
+
+/// <summary>
+/// 壳：导航项、标题栏、皮肤背景层。业务全在 DashboardViewModel 里，这里不碰切换逻辑。
+/// </summary>
+public sealed partial class MainWindowViewModel : ObservableObject, ISkinApplier
+{
+    private readonly AppSettings _settings;
+    private readonly DashboardViewModel _dashboard;
+
+    public MainWindowViewModel(AppSettings settings, DashboardViewModel dashboard)
+    {
+        _settings = settings;
+        _dashboard = dashboard;
+
+        var navContent = (DataTemplate)Application.Current.FindResource("GameNavContentTemplate");
+
+        GameNavItems = dashboard.Games
+            .Select(g =>
+            {
+                var item = new NavigationViewItem
+                {
+                    Content = g,
+                    ContentTemplate = navContent,
+                    TargetPageType = typeof(DashboardPage),
+                    Tag = g.Id,
+                    Margin = new Thickness(0, 0, 0, 8),
+                };
+                if (g.Icon != null)
+                {
+                    // 源图是 256×256，按 56 显示并指定缩放模式：默认 Unspecified 在高 DPI 下会发糊
+                    var icon = new ImageIcon { Source = g.Icon, Width = 56, Height = 56 };
+                    RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+                    item.Icon = icon;
+                }
+                return item;
+            })
+            .ToList();
+
+        ToolNavItems = new List<NavigationViewItem>
+        {
+            new("生成替换包", SymbolRegular.ArrowDownload24, typeof(PackGenPage)),
+            new("切换器皮肤", SymbolRegular.Color24, typeof(SkinsPage)),
+            new("游戏路径设置", SymbolRegular.Settings24, typeof(SettingsPage)),
+        };
+
+        Version = "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
+
+        // 无皮肤时的渐变背景按当前游戏主题色画，切游戏必须跟着重画
+        dashboard.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DashboardViewModel.Current)) Reapply();
+        };
+
+        Reapply();
+    }
+
+    public IReadOnlyList<NavigationViewItem> GameNavItems { get; }
+    public IReadOnlyList<NavigationViewItem> ToolNavItems { get; }
+
+    public string AppTitle { get; } = "米家三合一切换器";
+    public string Version { get; }
+
+    /// <summary>启动时要选中的导航项：上次停留的游戏。</summary>
+    public NavigationViewItem? InitialSelection =>
+        GameNavItems.FirstOrDefault(i => (string?)i.Tag == _settings.CurrentGameId) ?? GameNavItems.FirstOrDefault();
+
+    /// <summary>
+    /// 导航栏选中项变化时由壳转发过来。工具页（生成替换包 / 皮肤 / 路径）只做页面跳转，
+    /// 游戏项才需要切换仪表盘数据。
+    /// </summary>
+    public void HandleNavSelection(object? selected)
+    {
+        if (selected is not NavigationViewItem { Tag: string gameId }) return;
+        var game = _dashboard.Games.FirstOrDefault(g => g.Id == gameId);
+        if (game != null && !ReferenceEquals(game, _dashboard.Current)) _dashboard.SelectGame(game);
+    }
+
+    // ================= 皮肤背景层 =================
+
+    [ObservableProperty]
+    private Brush _backgroundBrush = new SolidColorBrush(Color.FromRgb(0x10, 0x13, 0x1B));
+
+    [ObservableProperty]
+    private ImageSource? _skinSource;
+
+    [ObservableProperty]
+    private double _skinOpacity = 1.0;
+
+    public void Apply(string? file, double opacity)
+    {
+        _settings.SkinFile = file ?? "";
+        _settings.SkinOpacity = opacity;
+        _settings.Save();
+        Reapply();
+    }
+
+    public void SetOpacity(double opacity)
+    {
+        _settings.SkinOpacity = opacity;
+        _settings.Save();
+        // 没有皮肤图时整层就是纯渐变，调不透明度没有意义
+        if (SkinSource != null) SkinOpacity = Math.Clamp(opacity, 0.3, 1.0);
+    }
+
+    public void Reapply()
+    {
+        var file = _settings.SkinFile;
+        if (!string.IsNullOrWhiteSpace(file) && !Path.IsPathRooted(file))
+        {
+            var resolved = Path.Combine(AppLayout.SkinDir, file);
+            file = File.Exists(resolved) ? resolved : "";
+        }
+
+        if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
+        {
+            SkinSource = null;
+            SkinOpacity = 1.0;
+            BackgroundBrush = BuildThemeGradient();
+            return;
+        }
+
+        try
+        {
+            SkinSource = BitmapFrame.Create(new Uri(file), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            SkinOpacity = Math.Clamp(_settings.SkinOpacity, 0.3, 1.0);
+            BackgroundBrush = new SolidColorBrush(Color.FromRgb(0x10, 0x13, 0x1B));
+        }
+        catch
+        {
+            SkinSource = null;
+            BackgroundBrush = BuildThemeGradient();
+        }
+    }
+
+    private Brush BuildThemeGradient()
+    {
+        var deep = (Color)ColorConverter.ConvertFromString(_dashboard.Current.Def.AccentDeep);
+        return new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new(Color.FromRgb(0x14, 0x17, 0x21), 0),
+                new(Color.FromArgb(0xFF, deep.R, deep.G, deep.B), 1),
+            }, 115);
+    }
+}

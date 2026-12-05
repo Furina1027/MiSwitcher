@@ -9,6 +9,12 @@ public sealed class SwitchProgress
     public string Stage { get; init; } = "";
     public double Percent { get; init; }
     public string Detail { get; init; } = "";
+
+    /// <summary>
+    /// Detail 是「复制进度百分比」而不是一条日志。界面据此只更新进度条、不往日志里塞
+    /// —— 早先是靠 Detail 以 '%' 结尾来猜，日志文案一改就会串。
+    /// </summary>
+    public bool IsCopyProgress { get; init; }
 }
 
 public sealed class SwitchResult
@@ -37,12 +43,15 @@ public sealed class SwitchEngine
     private readonly GameDefinition _game;
     private readonly string _gameDir;
     private readonly string _packDir;
+    private readonly bool _cleanPersistentOnRegionSwitch;
 
-    public SwitchEngine(GameDefinition game, string gameDir, string packDir)
+    public SwitchEngine(GameDefinition game, string gameDir, string packDir,
+        bool cleanPersistentOnRegionSwitch = false)
     {
         _game = game;
         _gameDir = gameDir.TrimEnd('\\', '/');
         _packDir = packDir.TrimEnd('\\', '/');
+        _cleanPersistentOnRegionSwitch = cleanPersistentOnRegionSwitch;
     }
 
     // ============ 检测 ============
@@ -239,12 +248,10 @@ public sealed class SwitchEngine
                     }
             }, ct);
 
-            // Persistent 清理开关：当前关闭（用户测试纯镜像覆盖）。
-            // 恢复方法：把下面的常量改为 true —— 跨区（国服↔国际）切换且目标镜像未提供
-            // Persistent 时清掉残留（ChannelName 决定客户端身份，残留会 4214）；
+            // Persistent 清理开关（设置页可开，默认关）：跨区（国服↔国际）切换且目标镜像
+            // 未提供 Persistent 时清掉残留（ChannelName 决定客户端身份，残留会导致 4214）；
             // 官服/B服 互切不处理，镜像提供 Persistent 时始终由第 5 步照常覆盖。
-            const bool cleanPersistentOnRegionSwitch = false;
-            if (cleanPersistentOnRegionSwitch
+            if (_cleanPersistentOnRegionSwitch
                 && (current == ServerKind.International) != (target == ServerKind.International)
                 && !Directory.Exists(Path.Combine(packServer, targetData, "Persistent")))
             {
@@ -275,7 +282,13 @@ public sealed class SwitchEngine
                     return (Ops: list, Total: sum);
                 }, ct);
                 await CopyWithProgressAsync(plan.Ops, plan.Total, log, p =>
-                    progress.Report(new SwitchProgress { Stage = "替换目标服文件", Percent = 35 + p * 0.45, Detail = p.ToString("0") + "%" }), ct);
+                    progress.Report(new SwitchProgress
+                    {
+                        Stage = "替换目标服文件",
+                        Percent = 35 + p * 0.45,
+                        Detail = p.ToString("0") + "%",
+                        IsCopyProgress = true,
+                    }), ct);
             }
 
             // ---------- 6. B服 SDK 与登录框 ----------

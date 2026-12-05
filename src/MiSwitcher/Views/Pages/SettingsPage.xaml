@@ -1,0 +1,134 @@
+<UserControl x:Class="MiSwitcher.Views.Pages.SettingsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:vm="clr-namespace:MiSwitcher.ViewModels"
+      mc:Ignorable="d"
+      d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}"
+      FontFamily="Microsoft YaHei UI"
+      TextOptions.TextFormattingMode="Ideal">
+
+    <Grid Margin="{StaticResource PageMargin}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Border Style="{StaticResource GlassPanel}" Padding="{StaticResource PanelPadding}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
+                    <TextBlock Text="游戏路径设置"
+                               FontSize="{StaticResource FsDisplay}"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimary}"
+                               Effect="{StaticResource TextShadow}" />
+                    <TextBlock Text="游戏目录指向游戏本体所在文件夹；资源替换包目录指向该游戏的替换包文件夹"
+                               FontSize="{StaticResource FsBody}"
+                               Foreground="{StaticResource TextSecondary}"
+                               Margin="2,8,0,0" />
+                </StackPanel>
+
+                <ScrollViewer Grid.Row="1" Margin="0,24,0,0"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                    <ItemsControl ItemsSource="{Binding Editors}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource GlassPanel}" Background="{StaticResource CardBg}"
+                                        Padding="20,18" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding GameName}"
+                                                   FontSize="{StaticResource FsTitle}"
+                                                   FontWeight="Bold"
+                                                   Foreground="{StaticResource TextPrimary}" />
+
+                                        <Grid Margin="0,16,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="游戏目录"
+                                                       FontSize="{StaticResource FsSmall}"
+                                                       Foreground="{StaticResource TextSecondary}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1"
+                                                     Style="{StaticResource RoundedTextBox}"
+                                                     Text="{Binding GamePath, UpdateSourceTrigger=PropertyChanged}" />
+                                            <Button Grid.Column="2"
+                                                    Style="{StaticResource PillButton}"
+                                                    Margin="10,0,0,0"
+                                                    Content="浏览"
+                                                    Command="{Binding BrowseGamePathCommand}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,12,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="资源替换包"
+                                                       FontSize="{StaticResource FsSmall}"
+                                                       Foreground="{StaticResource TextSecondary}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1"
+                                                     Style="{StaticResource RoundedTextBox}"
+                                                     Text="{Binding PackPath, UpdateSourceTrigger=PropertyChanged}" />
+                                            <Button Grid.Column="2"
+                                                    Style="{StaticResource PillButton}"
+                                                    Margin="10,0,0,0"
+                                                    Content="浏览"
+                                                    Command="{Binding BrowsePackPathCommand}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- 高级选项 -->
+                    <Border Style="{StaticResource GlassPanel}" Background="{StaticResource CardBg}"
+                            Padding="20,18" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="高级"
+                                       FontSize="{StaticResource FsTitle}"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimary}" />
+                            <CheckBox Style="{StaticResource GlassCheckBox}"
+                                      Margin="0,14,0,0"
+                                      Content="跨区切换时清理 Persistent 残留"
+                                      IsChecked="{Binding CleanPersistentOnRegionSwitch}" />
+                            <TextBlock Text="默认关闭。开启后，国服 ↔ 国际服 互切且目标镜像未提供 Persistent 时会删掉本机热更缓存，用于排查 4214 这类客户端身份残留问题；代价是下次进服需要重新下载。官服 ↔ B服 不受影响。"
+                                       FontSize="{StaticResource FsCaption}"
+                                       Foreground="{StaticResource TextDim}"
+                                       TextWrapping="Wrap"
+                                       LineHeight="18"
+                                       Margin="28,8,0,0" />
+                        </StackPanel>
+                    </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                    <Button Style="{StaticResource GlassButton}"
+                            Content="放弃修改"
+                            Command="{Binding ReloadCommand}" />
+                    <Button Style="{StaticResource AccentButton}"
+                            Margin="12,0,0,0"
+                            MinWidth="132"
+                            Padding="26,10"
+                            Background="{DynamicResource Accent}"
+                            Content="保存"
+                            Command="{Binding SaveCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
