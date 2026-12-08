@@ -18,6 +18,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISkinApplier
     private readonly AppSettings _settings;
     private readonly DashboardViewModel _dashboard;
     private readonly OperationGate _gate;
+    private int _skinLoadVersion;
 
     public MainWindowViewModel(AppSettings settings, DashboardViewModel dashboard, OperationGate gate)
     {
@@ -150,14 +151,36 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISkinApplier
             return;
         }
 
+        // 解码放后台：几十 MB 的 GIF 或 4K 壁纸在 UI 线程同步解码会明显卡顿。
+        // 期间 SkinSource 保持旧值不动，等新图就绪后一次性替换，避免「旧图 → 纯色 → 新图」闪两次。
+        LoadSkinAsync(file, new SolidColorBrush(Color.FromRgb(0x10, 0x13, 0x1B)),
+            Math.Clamp(_settings.SkinOpacity, 0.3, 1.0));
+    }
+
+    /// <summary>
+    /// 后台解码皮肤图并一次性替换三个属性。解码期间又换了皮肤时丢弃本次结果（靠代次号判定）。
+    /// </summary>
+    private async void LoadSkinAsync(string file, Brush solid, double opacity)
+    {
+        var version = ++_skinLoadVersion;
         try
         {
-            SkinSource = BitmapFrame.Create(new Uri(file), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-            SkinOpacity = Math.Clamp(_settings.SkinOpacity, 0.3, 1.0);
-            BackgroundBrush = new SolidColorBrush(Color.FromRgb(0x10, 0x13, 0x1B));
+            var frame = await Task.Run(() =>
+            {
+                var f = BitmapFrame.Create(new Uri(file), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                f.Freeze();   // 冻结后才能跨线程交给 UI
+                return f;
+            });
+            if (version != _skinLoadVersion) return;
+
+            // SkinSource 放最后：它是壳播放交叉淡入的触发条件
+            SkinOpacity = opacity;
+            BackgroundBrush = solid;
+            SkinSource = frame;
         }
         catch
         {
+            if (version != _skinLoadVersion) return;
             SkinSource = null;
             BackgroundBrush = BuildThemeGradient();
         }

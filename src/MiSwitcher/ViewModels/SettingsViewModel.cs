@@ -89,6 +89,25 @@ public sealed partial class SettingsViewModel : ObservableObject
             e.Settings.GamePath = e.GamePath.Trim();
             e.Settings.PackPath = e.PackPath.Trim();
         }
+
+        // 路径填错时原先要等回主界面看到「路径未配置」才知道，这里当场提示一次。
+        // 空路径是允许的（该游戏暂不启用），所以只校验「填了但不存在」。
+        var problems = new List<string>();
+        foreach (var e in Editors)
+        {
+            if (e.Settings.GamePath.Length > 0 && !Directory.Exists(e.Settings.GamePath))
+                problems.Add($"{e.GameName} 的游戏目录不存在：\n{e.Settings.GamePath}");
+            if (e.Settings.PackPath.Length > 0 && !Directory.Exists(e.Settings.PackPath))
+                problems.Add($"{e.GameName} 的资源替换包目录不存在：\n{e.Settings.PackPath}");
+        }
+        if (problems.Count > 0)
+        {
+            var go = await _dialogs.ConfirmAsync("路径可能有问题",
+                string.Join("\n\n", problems) + "\n\n目录可能还没创建，也可能填错了。仍要保存吗？",
+                DialogKind.Warning);
+            if (!go) return;
+        }
+
         _settings.CleanPersistentOnRegionSwitch = CleanPersistentOnRegionSwitch;
         _settings.Save();
         _settings.Flush();

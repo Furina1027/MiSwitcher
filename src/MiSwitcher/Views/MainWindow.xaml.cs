@@ -14,6 +14,7 @@ public partial class MainWindow : FluentWindow
     private readonly MainWindowViewModel _vm;
     private readonly OperationGate _gate;
     private readonly AppSettings _settings;
+    private readonly IDialogService _confirm;
     private bool _closeRequested;
 
     public MainWindow(
@@ -21,12 +22,14 @@ public partial class MainWindow : FluentWindow
         INavigationService navigation,
         INavigationViewPageProvider pageProvider,
         IContentDialogService dialogs,
+        IDialogService confirm,
         OperationGate gate,
         AppSettings settings)
     {
         _vm = vm;
         _gate = gate;
         _settings = settings;
+        _confirm = confirm;
         InitializeComponent();
         DataContext = vm;
 
@@ -87,14 +90,21 @@ public partial class MainWindow : FluentWindow
             return;
         }
 
+        // 先拦下关闭，问完再决定。ContentDialog 是异步的，而 OnClosing 必须同步返回，
+        // 所以这里只负责取消，真正的确认放到 ConfirmCloseAsync 里。
         e.Cancel = true;
-        var answer = System.Windows.MessageBox.Show(
+        _ = ConfirmCloseAsync();
+    }
+
+    private async Task ConfirmCloseAsync()
+    {
+        // 与其余确认框统一走 ContentDialog，不再混用系统 MessageBox（两套视觉语言并存）
+        var go = await _confirm.ConfirmAsync("正在执行任务",
             "正在执行切换、采集或生成任务。\n\n" +
             "现在退出会中断操作：已完成文件保持原样，但游戏目录可能处于半完成状态，" +
             "下次需要重新切换后再启动游戏。\n\n确定要中断并退出吗？",
-            "米家三合一切换器", System.Windows.MessageBoxButton.YesNo, MessageBoxImage.Warning,
-            System.Windows.MessageBoxResult.No);
-        if (answer != System.Windows.MessageBoxResult.Yes) return;
+            DialogKind.Warning);
+        if (!go) return;
 
         _closeRequested = true;
         IsEnabled = false;

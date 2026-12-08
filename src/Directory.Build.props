@@ -3,7 +3,7 @@
   <!-- 版本号唯一来源：csproj / 安装包文件名 / 界面角标 / README 都从这里派生。
        build.ps1 会把这个值以 /DMyAppVersion=<ver> 传给 Inno Setup。 -->
   <PropertyGroup>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
     <ProductName>米家游戏三合一切换器</ProductName>
     <Authors>Furina1027</Authors>
     <NeutralLanguage>zh-Hans</NeutralLanguage>

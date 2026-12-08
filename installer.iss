@@ -6,7 +6,7 @@
 ; 版本由 build.ps1 从 src\Directory.Build.props 读取后以 /DMyAppVersion= 传入；
 ; 直接用 ISCC 编译时（不经过脚本）走这里的兜底值。
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "2.0.0"
 #endif
 #define MyAppExeName "米家三合一切换器.exe"
 

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,8 +26,10 @@ public partial class App : Application
         _singleInstance = new Mutex(true, SingleInstanceName, out _ownsSingleInstance);
         if (!_ownsSingleInstance)
         {
-            MessageBox.Show("米家三合一切换器已经在运行。\n同一个游戏目录同时只允许一个实例操作，请切到已打开的窗口。",
-                "米家三合一切换器", MessageBoxButton.OK, MessageBoxImage.Information);
+            // 能把已有窗口提到前台就直接提，不打扰用户；提不到（那边窗口还没创建完）才提示
+            if (!TryActivateExistingWindow())
+                MessageBox.Show("米家三合一切换器已经在运行。\n同一个游戏目录同时只允许一个实例操作，请切到已打开的窗口。",
+                    "米家三合一切换器", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
@@ -110,5 +114,41 @@ public partial class App : Application
             sb.AppendLine("——");
         }
         return sb.ToString();
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    private const int SwRestore = 9;
+
+    /// <summary>
+    /// 把已运行实例的主窗口提到前台，返回是否成功。
+    /// 单文件发布下两个进程的 ProcessName 相同，靠 MainWindowHandle 找；窗口还没创建完时返回 false，
+    /// 由调用方退回文字提示。
+    /// </summary>
+    private static bool TryActivateExistingWindow()
+    {
+        try
+        {
+            var me = Process.GetCurrentProcess();
+            foreach (var p in Process.GetProcessesByName(me.ProcessName))
+            {
+                using (p)
+                {
+                    if (p.Id == me.Id || p.MainWindowHandle == IntPtr.Zero) continue;
+                    // 先 Restore 再设前台：窗口最小化时直接 SetForegroundWindow 不会把它还原
+                    ShowWindow(p.MainWindowHandle, SwRestore);
+                    return SetForegroundWindow(p.MainWindowHandle);
+                }
+            }
+        }
+        catch
+        {
+            // 枚举进程或读窗口句柄失败（权限不足/进程刚退出）时退回文字提示
+        }
+        return false;
     }
 }

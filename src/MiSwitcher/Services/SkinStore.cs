@@ -63,9 +63,13 @@ public static class SkinStore
             .ToList();
     }
 
-    // 缩略图缓存：每次打开皮肤弹窗都重新解码全部图片（含 GIF）会明显卡顿
+    // 缩略图缓存：每次打开皮肤弹窗都重新解码全部图片（含 GIF）会明显卡顿。
+    // 320px 宽约 230KB/张，不设上限的话放上百张皮肤会常驻几十 MB，所以按 FIFO 淘汰。
+    private const int ThumbCacheLimit = 64;
+
     private static readonly Dictionary<string, (DateTime MTime, BitmapSource? Thumb)> ThumbCache =
         new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Queue<string> ThumbOrder = new();
 
     public static BitmapSource? LoadThumb(string file)
     {
@@ -84,7 +88,13 @@ public static class SkinStore
             bmp.EndInit();
             bmp.Freeze();
 
-            lock (ThumbCache) ThumbCache[file] = (mtime, bmp);
+            lock (ThumbCache)
+            {
+                if (!ThumbCache.ContainsKey(file)) ThumbOrder.Enqueue(file);
+                ThumbCache[file] = (mtime, bmp);
+                while (ThumbOrder.Count > ThumbCacheLimit)
+                    ThumbCache.Remove(ThumbOrder.Dequeue());
+            }
             return bmp;
         }
         catch
