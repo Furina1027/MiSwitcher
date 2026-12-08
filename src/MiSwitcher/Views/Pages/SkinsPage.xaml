@@ -7,7 +7,6 @@
       xmlns:vm="clr-namespace:MiSwitcher.ViewModels"
       mc:Ignorable="d"
       d:DataContext="{d:DesignInstance Type=vm:SkinsViewModel}"
-      FontFamily="Microsoft YaHei UI"
       TextOptions.TextFormattingMode="Ideal">
 
     <Grid Margin="{StaticResource PageMargin}">
@@ -85,12 +84,14 @@
                                         Width="196" Height="118"
                                         Margin="0,0,12,12"
                                         ToolTip="{Binding Tooltip}"
+                                        AutomationProperties.Name="{Binding Name}"
+                                        AutomationProperties.HelpText="{Binding Tooltip}"
                                         Command="{Binding DataContext.PickCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}">
                                     <Border Style="{StaticResource SkinCard}">
                                         <Grid>
                                             <!-- 「不使用皮肤」格：Thumbnail 为空 -->
-                                            <Border Background="#FF2A2E3A" />
+                                            <Border Background="{StaticResource EmptySkinBg}" />
                                             <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
                                             <Border Height="40" VerticalAlignment="Bottom" Background="{StaticResource BottomScrim}" />
                                             <TextBlock Text="{Binding Name}"

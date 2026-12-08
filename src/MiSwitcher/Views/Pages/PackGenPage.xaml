@@ -8,7 +8,6 @@
       xmlns:ctl="clr-namespace:MiSwitcher.Views.Controls"
       mc:Ignorable="d"
       d:DataContext="{d:DesignInstance Type=vm:PackGenViewModel}"
-      FontFamily="Microsoft YaHei UI"
       TextOptions.TextFormattingMode="Ideal">
 
     <Grid Margin="{StaticResource PageMargin}">
@@ -16,7 +15,19 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <!-- 没有日志时收成 Auto：* 行会照常吃掉剩余高度，首次打开时下半屏会整片空白 -->
+            <RowDefinition>
+                <RowDefinition.Style>
+                    <Style TargetType="RowDefinition">
+                        <Setter Property="Height" Value="*" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasLog}" Value="False">
+                                <Setter Property="Height" Value="Auto" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </RowDefinition.Style>
+            </RowDefinition>
         </Grid.RowDefinitions>
 
         <!-- ============ 选项面板 ============ -->
@@ -34,15 +45,15 @@
                            Margin="2,8,0,0" />
 
                 <!-- 环境状态 -->
-                <Border Margin="0,18,0,0" Padding="14,10" CornerRadius="{StaticResource RadiusSmall}"
+                <Border Margin="0,16,0,0" Padding="16,12" CornerRadius="{StaticResource RadiusSmall}"
                         BorderThickness="1">
                     <Border.Style>
                         <Style TargetType="Border">
-                            <Setter Property="Background" Value="#26E8B45A" />
+                            <Setter Property="Background" Value="{StaticResource WarningSoft}" />
                             <Setter Property="BorderBrush" Value="{StaticResource Warning}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsEnvironmentReady}" Value="True">
-                                    <Setter Property="Background" Value="#266FD08C" />
+                                    <Setter Property="Background" Value="{StaticResource SuccessSoft}" />
                                     <Setter Property="BorderBrush" Value="{StaticResource Success}" />
                                 </DataTrigger>
                             </Style.Triggers>
@@ -70,7 +81,7 @@
                         </ui:SymbolIcon>
                         <TextBlock Grid.Column="1"
                                    Text="{Binding EnvironmentText}"
-                                   Margin="10,0,0,0"
+                                   Margin="12,0,0,0"
                                    FontSize="{StaticResource FsSmall}"
                                    Foreground="{StaticResource TextPrimary}"
                                    TextWrapping="Wrap"
@@ -103,7 +114,7 @@
                 </ItemsControl>
 
                 <!-- 服区 / 代理 -->
-                <Grid Margin="2,26,0,0">
+                <Grid Margin="2,24,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="96" />
                         <ColumnDefinition Width="Auto" />
@@ -155,7 +166,7 @@
         </Border>
 
         <!-- ============ 操作条 ============ -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="2,18,2,0">
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="2,16,2,0">
             <Button Style="{StaticResource AccentButton}"
                     Background="{DynamicResource Accent}"
                     Content="开始生成"
@@ -178,7 +189,7 @@
                          Value="{Binding Progress}" Maximum="100"
                          Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}" />
             <TextBlock Text="{Binding StageText}"
-                       Margin="2,10,0,0"
+                       Margin="2,12,0,0"
                        FontSize="{StaticResource FsSmall}"
                        TextWrapping="Wrap">
                 <TextBlock.Style>
@@ -195,9 +206,18 @@
         </StackPanel>
 
         <!-- ============ 日志 ============ -->
-        <Border Grid.Row="3" Style="{StaticResource GlassPanel}" Margin="0,16,0,0" Padding="18,14"
+        <Border Grid.Row="3" Style="{StaticResource GlassPanel}" Margin="0,16,0,0" Padding="20,16"
                 Visibility="{Binding HasLog, Converter={StaticResource BoolToVis}}">
-            <ctl:LogPanel Lines="{Binding LogLines}" />
+            <ctl:LogPanel Lines="{Binding LogLines}" Title="生成日志">
+                <ctl:LogPanel.HeaderContent>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource LinkButton}" Content="复制日志"
+                                Command="{Binding CopyLogCommand}" />
+                        <Button Style="{StaticResource LinkButton}" Content="日志目录"
+                                Command="{Binding OpenLogDirCommand}" />
+                    </StackPanel>
+                </ctl:LogPanel.HeaderContent>
+            </ctl:LogPanel>
         </Border>
     </Grid>
 </UserControl>

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
+using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -121,6 +122,10 @@ public sealed partial class DashboardViewModel : ObservableObject
     [ObservableProperty]
     private bool _isVersionMismatch;
 
+    /// <summary>版本 chip 的悬停说明：不一致时告诉用户差在哪、该怎么办。</summary>
+    [ObservableProperty]
+    private string _versionHint = "";
+
     public ObservableCollection<ServerCardViewModel> ServerCards { get; } = new();
 
     [ObservableProperty]
@@ -189,6 +194,8 @@ public sealed partial class DashboardViewModel : ObservableObject
     [RelayCommand]
     public void RefreshStatus()
     {
+        // 用户已经选好的目标服不该被「重新检测」冲掉；没选过才落到当前服
+        var previousTarget = TargetCard?.Kind;
         try
         {
             var eng = Engine();
@@ -201,7 +208,7 @@ public sealed partial class DashboardViewModel : ObservableObject
                 c.IsCurrent = c.Kind == kind;
                 c.IsTarget = c.Kind == kind;
             }
-            TargetCard = ServerCards.FirstOrDefault(c => c.Kind == kind);
+            TargetCard = ServerCards.FirstOrDefault(c => c.Kind == (previousTarget ?? kind));
 
             CurrentServerText = "当前：" + Current.Def.Server(kind).Name;
             CurrentServerDetail = detail;
@@ -212,12 +219,16 @@ public sealed partial class DashboardViewModel : ObservableObject
             GameVersionText = "游戏版本 " + (gv ?? "未知");
             PackVersionText = "替换包 " + (pv ?? "未找到");
             IsVersionMismatch = gv != null && pv != null && gv != pv;
+            VersionHint = IsVersionMismatch
+                ? $"游戏 {gv} / 替换包 {pv} 不一致。\n继续切换可能出现「游戏数据异常 31-4302」，建议先到「生成替换包」重新生成。"
+                : "替换包版本必须与游戏版本一致，否则切换后可能进不去服务器。";
         }
         catch (Exception ex)
         {
             _currentKind = null;
             IsConfigured = false;
             IsVersionMismatch = false;
+            VersionHint = "";
             foreach (var c in ServerCards) { c.IsCurrent = false; c.IsTarget = false; }
             TargetCard = null;
             CurrentServerText = "当前：未配置";
@@ -418,6 +429,41 @@ public sealed partial class DashboardViewModel : ObservableObject
             Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { dir } });
         else
             _ = AlertAsync("无法打开", "游戏目录不存在，请先在设置中配置。", DialogKind.Error);
+    }
+
+    /// <summary>把日志整段复制到剪贴板 —— 反馈问题时直接贴出来，不用截图。</summary>
+    [RelayCommand]
+    private void CopyLog()
+    {
+        if (LogLines.Count == 0) return;
+        try
+        {
+            Clipboard.SetText(string.Join(Environment.NewLine,
+                LogLines.Select(l => $"{l.Time} {l.Text}")));
+            StageText = $"已复制 {LogLines.Count} 行日志到剪贴板";
+            IsStageError = false;
+        }
+        catch (Exception ex)
+        {
+            StageText = "复制日志失败：" + ex.Message;
+            IsStageError = true;
+        }
+    }
+
+    /// <summary>打开日志目录。历史日志（保留最近 20 份）都在这里，界面里没有别的入口。</summary>
+    [RelayCommand]
+    private void OpenLogDir()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppLog.Dir);
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { AppLog.Dir } });
+        }
+        catch (Exception ex)
+        {
+            StageText = "无法打开日志目录：" + ex.Message;
+            IsStageError = true;
+        }
     }
 
     // ================= 采集 Persistent =================

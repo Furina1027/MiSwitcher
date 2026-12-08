@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Diagnostics;
+using System.IO;
 using System.Text.RegularExpressions;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MiSwitcher.Models;
@@ -240,6 +243,40 @@ public sealed partial class PackGenViewModel : ObservableObject
         if (_cts == null) return;
         _cts.Cancel();
         StageText = "正在取消…";
+    }
+
+    /// <summary>把生成日志整段复制到剪贴板，报错时直接贴给别人看。</summary>
+    [RelayCommand]
+    private void CopyLog()
+    {
+        if (LogLines.Count == 0) return;
+        try
+        {
+            Clipboard.SetText(string.Join(Environment.NewLine,
+                LogLines.Select(l => $"{l.Time} {l.Text}")));
+            StageText = $"已复制 {LogLines.Count} 行日志到剪贴板";
+            IsStageError = false;
+        }
+        catch (Exception ex)
+        {
+            StageText = "复制日志失败：" + ex.Message;
+            IsStageError = true;
+        }
+    }
+
+    [RelayCommand]
+    private void OpenLogDir()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppLog.Dir);
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { AppLog.Dir } });
+        }
+        catch (Exception ex)
+        {
+            StageText = "无法打开日志目录：" + ex.Message;
+            IsStageError = true;
+        }
     }
 
     private void AppendLog(string line)

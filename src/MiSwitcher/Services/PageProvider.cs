@@ -4,8 +4,8 @@ using Wpf.Ui.Abstractions;
 namespace MiSwitcher.Services;
 
 /// <summary>
-/// 导航页面由 DI 容器解析：页面构造函数注入自己的 ViewModel，
-/// 页面实例每次导航重新创建，但 ViewModel 是单例，状态（选中游戏、日志）不会丢。
+/// 导航页面由 DI 容器解析：页面构造函数注入自己的 ViewModel。
+/// 页面与 ViewModel 都是单例，来回导航不会重建 UI 树，日志滚动位置与皮肤缩略图都得以保留。
 /// </summary>
 public sealed class PageProvider : INavigationViewPageProvider
 {

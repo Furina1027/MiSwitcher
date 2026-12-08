@@ -16,15 +16,37 @@ public partial class LogPanel : UserControl
         DependencyProperty.Register(nameof(Lines), typeof(IEnumerable), typeof(LogPanel),
             new PropertyMetadata(null, OnLinesChanged));
 
+    public static readonly DependencyProperty TitleProperty =
+        DependencyProperty.Register(nameof(Title), typeof(string), typeof(LogPanel),
+            new PropertyMetadata("运行日志"));
+
+    /// <summary>标题栏右侧的附加内容（按钮等）。留空则只显示标题。</summary>
+    public static readonly DependencyProperty HeaderContentProperty =
+        DependencyProperty.Register(nameof(HeaderContent), typeof(object), typeof(LogPanel),
+            new PropertyMetadata(null));
+
     public IEnumerable? Lines
     {
         get => (IEnumerable?)GetValue(LinesProperty);
         set => SetValue(LinesProperty, value);
     }
 
+    public string Title
+    {
+        get => (string)GetValue(TitleProperty);
+        set => SetValue(TitleProperty, value);
+    }
+
+    public object? HeaderContent
+    {
+        get => GetValue(HeaderContentProperty);
+        set => SetValue(HeaderContentProperty, value);
+    }
+
     private ScrollViewer? _scroll;
     private INotifyCollectionChanged? _source;
     private bool _stickToBottom = true;
+    private bool _scrollQueued;
 
     public LogPanel()
     {
@@ -71,8 +93,15 @@ public partial class LogPanel : UserControl
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (e.Action != NotifyCollectionChangedAction.Add || _scroll == null) return;
-        if (!_stickToBottom) return;
+        if (!_stickToBottom || _scrollQueued) return;
+        // 生成替换包时每秒几十行，逐行入队一个 BeginInvoke 会让滚动请求堆满调度队列。
+        // 已排队就不再重复入队，等它执行时一次滚到底即可。
+        _scrollQueued = true;
         // 等新行完成布局再滚，否则滚动范围还是加行之前的
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => _scroll?.ScrollToEnd()));
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            _scrollQueued = false;
+            _scroll?.ScrollToEnd();
+        }));
     }
 }

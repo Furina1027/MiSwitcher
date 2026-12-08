@@ -76,10 +76,12 @@ public partial class App : Application
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<PackGenViewModel>();
 
-        services.AddTransient<DashboardPage>();
-        services.AddTransient<SkinsPage>();
-        services.AddTransient<SettingsPage>();
-        services.AddTransient<PackGenPage>();
+        // 页面用单例：导航来回去重建整棵 UI 树会丢滚动位置，也白白重解码缩略图。
+        // ViewModel 本来就是单例，页面复用不会丢状态。
+        services.AddSingleton<DashboardPage>();
+        services.AddSingleton<SkinsPage>();
+        services.AddSingleton<SettingsPage>();
+        services.AddSingleton<PackGenPage>();
         services.AddTransient<MainWindow>();
     }
 

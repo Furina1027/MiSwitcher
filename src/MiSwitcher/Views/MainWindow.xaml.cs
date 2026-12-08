@@ -47,6 +47,8 @@ public partial class MainWindow : FluentWindow
         // SelectedItem 的 setter 是 protected，只能靠 Navigate 反向选中：
         // NavigationView 内部会把 SelectedItem 指向当前项并触发 SelectionChanged。
         if (_vm.InitialSelection is { } item) Nav.Navigate(item.Id);
+        // VM 构造时的 Reapply 早于这里订阅，不会触发交叉淡入，启动时补一次
+        PlayBackdropFade();
     }
 
     private void OnNavSelectionChanged(NavigationView sender, RoutedEventArgs args)
@@ -55,16 +57,26 @@ public partial class MainWindow : FluentWindow
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(MainWindowViewModel.SkinSource)) return;
-        // FillBehavior 必须显式 Stop：默认 HoldEnd 会让动画值一直压着
-        // Opacity="{Binding SkinOpacity}" 这条绑定，换过一次皮肤后拖不透明度滑杆就不动了
-        SkinImage.BeginAnimation(OpacityProperty, new DoubleAnimation
+        PlayBackdropFade();
+    }
+
+    /// <summary>新背景层从透明淡入盖住旧层，视觉上是旧图溶入新图。</summary>
+    private void PlayBackdropFade()
+    {
+        var res = Application.Current.Resources;
+        var fade = new DoubleAnimation
         {
             From = 0,
-            To = _vm.SkinOpacity,
-            Duration = new Duration(TimeSpan.FromMilliseconds(360)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            To = 1,
+            Duration = (Duration)res["DurSlow"],
+            EasingFunction = (EasingFunctionBase)res["EaseOut"],
+            // FillBehavior 必须显式 Stop：默认 HoldEnd 会让动画值一直压着下层的 Opacity 绑定
             FillBehavior = FillBehavior.Stop,
-        });
+        };
+        // 淡入完成后旧层已完全被盖住，可以释放它持有的图片（大 GIF 解码后占内存不小）。
+        // 连续快速切换时动画会被替换、被中断的 Completed 不会触发，最多残留一层，可接受。
+        fade.Completed += (_, _) => _vm.ClearPreviousBackdrop();
+        BackdropNew.BeginAnimation(OpacityProperty, fade);
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)

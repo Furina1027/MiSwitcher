@@ -10,20 +10,31 @@
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="None"
                  WindowCornerPreference="Round"
-                 Background="#FF10131B"
-                 FontFamily="Microsoft YaHei UI"
+                 Background="{Binding BackgroundBrush}"
+                 FontFamily="{StaticResource UiFont}"
                  TextOptions.TextFormattingMode="Ideal">
 
     <Grid>
-        <!-- ============ 背景层：主题渐变 → 皮肤图 → 压暗遮罩 ============ -->
-        <Border Background="{Binding BackgroundBrush}" />
-        <Image x:Name="SkinImage"
-               gif:ImageBehavior.AnimatedSource="{Binding SkinSource}"
-               gif:ImageBehavior.RepeatBehavior="Forever"
-               Opacity="{Binding SkinOpacity}"
-               Stretch="UniformToFill"
-               RenderOptions.BitmapScalingMode="HighQuality" />
-        <Rectangle Fill="{StaticResource ScrimBrush}" />
+        <!-- ============ 背景层：旧层（淡出基底）+ 新层（淡入）+ 压暗遮罩 ============ -->
+        <!-- 两层结构是为了交叉溶解：换皮肤或切游戏时旧图留在下层、新图在上层淡入，
+             避免背景硬切。三层都不参与命中测试，免得拦截下方的鼠标事件。 -->
+        <Grid x:Name="BackdropOld" IsHitTestVisible="False">
+            <Border Background="{Binding PreviousBackgroundBrush}" />
+            <Image gif:ImageBehavior.AnimatedSource="{Binding PreviousSkinSource}"
+                   gif:ImageBehavior.RepeatBehavior="Forever"
+                   Opacity="{Binding PreviousSkinOpacity}"
+                   Stretch="UniformToFill"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+        </Grid>
+        <Grid x:Name="BackdropNew" IsHitTestVisible="False">
+            <Border Background="{Binding BackgroundBrush}" />
+            <Image gif:ImageBehavior.AnimatedSource="{Binding SkinSource}"
+                   gif:ImageBehavior.RepeatBehavior="Forever"
+                   Opacity="{Binding SkinOpacity}"
+                   Stretch="UniformToFill"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+        </Grid>
+        <Rectangle Fill="{StaticResource ScrimBrush}" IsHitTestVisible="False" />
 
         <!-- ============ 主体 ============ -->
         <Grid>

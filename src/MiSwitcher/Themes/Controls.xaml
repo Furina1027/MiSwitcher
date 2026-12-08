@@ -2,10 +2,19 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
 
+    <!--
+      控件样式。所有颜色/字号/圆角/间距/动效时长都走 Tokens.xaml，这里不写字面量。
+      两条贯穿全文件的约定：
+      · 每个可聚焦控件都有 x:Name="FocusRing" 的覆盖层 + IsKeyboardFocusWithin 触发器。
+        旧版把所有按钮的 FocusVisualStyle 设成 null，键盘用户完全看不出焦点在哪。
+      · hover 动画挂在 MultiTrigger(IsMouseOver + IsEnabled) 上而不是单 IsMouseOver。
+        动画值优先级高于触发器 Setter，单条件的话按钮禁用后鼠标仍停在上面时呼吸光晕不会停。
+    -->
+
     <!-- ====== 文本 ====== -->
     <!-- 面板内的小节标题 -->
     <Style x:Key="PanelHeading" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="{StaticResource FsBody}" />
+        <Setter Property="FontSize" Value="{StaticResource FsSmall}" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
         <Setter Property="Margin" Value="2,0,0,12" />
     </Style>
@@ -29,7 +38,18 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <ContentPresenter />
+                    <Grid>
+                        <ContentPresenter />
+                        <!-- 自身不画任何 chrome，键盘焦点只能靠覆盖层表达 -->
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusSmall}"
+                                BorderThickness="2" BorderBrush="{DynamicResource Accent}"
+                                Opacity="0" IsHitTestVisible="False" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -38,9 +58,9 @@
     <!-- 主操作按钮（一键切换）。背景由调用方按当前游戏主题色设置，这里只管形状与反馈 -->
     <Style x:Key="AccentButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
-        <Setter Property="FontSize" Value="{StaticResource FsStrong}" />
+        <Setter Property="FontSize" Value="{StaticResource FsBody}" />
         <Setter Property="FontWeight" Value="Bold" />
-        <Setter Property="Padding" Value="30,12" />
+        <Setter Property="Padding" Value="28,12" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="MinWidth" Value="176" />
@@ -62,32 +82,42 @@
                                               TextBlock.FontWeight="{TemplateBinding FontWeight}"
                                               TextBlock.Foreground="{TemplateBinding Foreground}" />
                         </Border>
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusMedium}"
+                                BorderThickness="2" Margin="-3"
+                                BorderBrush="{DynamicResource TextPrimary}"
+                                Opacity="0" IsHitTestVisible="False" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Trigger.EnterActions>
+                        <!-- 光晕呼吸：只在「悬停且启用」时启动，引导点击 -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <MultiTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="Opacity"
-                                                         To="0.94" Duration="0:0:0.16" />
-                                        <!-- 光晕呼吸：悬停时主题色光晕缓慢脉动，引导点击 -->
+                                                         To="0.94" Duration="{StaticResource DurFast}" />
                                         <DoubleAnimation Storyboard.TargetName="glow" Storyboard.TargetProperty="Opacity"
-                                                         From="0.45" To="0.85" Duration="0:0:1.1"
+                                                         From="0.45" To="0.85" Duration="{StaticResource DurLoop}"
                                                          AutoReverse="True" RepeatBehavior="Forever" />
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
+                            </MultiTrigger.EnterActions>
+                            <MultiTrigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="bd" Storyboard.TargetProperty="Opacity"
-                                                         To="1" Duration="0:0:0.2" />
+                                                         To="1" Duration="{StaticResource DurNormal}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                         <DoubleAnimation Storyboard.TargetName="glow" Storyboard.TargetProperty="Opacity"
-                                                         To="0.45" Duration="0:0:0.25" />
+                                                         To="0.45" Duration="{StaticResource DurNormal}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
+                            </MultiTrigger.ExitActions>
+                        </MultiTrigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="bd" Property="RenderTransform">
                                 <Setter.Value>
@@ -104,6 +134,9 @@
                             <Setter Property="Foreground" Value="{StaticResource TextDim}" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="0.9" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -115,7 +148,7 @@
         <Setter Property="Background" Value="{StaticResource CardBg}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
         <Setter Property="FontSize" Value="{StaticResource FsBody}" />
-        <Setter Property="Padding" Value="16,9" />
+        <Setter Property="Padding" Value="16,8" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
@@ -137,26 +170,36 @@
                         <Border x:Name="hover" CornerRadius="{StaticResource RadiusMedium}"
                                 Background="#26FFFFFF" BorderBrush="#4DFFFFFF" BorderThickness="1"
                                 Opacity="0" IsHitTestVisible="False" />
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusMedium}"
+                                BorderThickness="2" Margin="-2"
+                                BorderBrush="{DynamicResource Accent}"
+                                Opacity="0" IsHitTestVisible="False" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Trigger.EnterActions>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <MultiTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity"
-                                                         To="1" Duration="0:0:0.18" />
+                                                         To="1" Duration="{StaticResource DurFast}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
+                            </MultiTrigger.EnterActions>
+                            <MultiTrigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity"
-                                                         To="0" Duration="0:0:0.22" />
+                                                         To="0" Duration="{StaticResource DurNormal}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
+                            </MultiTrigger.ExitActions>
+                        </MultiTrigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="bd" Property="RenderTransformOrigin" Value="0.5,0.5" />
                             <Setter TargetName="bd" Property="RenderTransform">
@@ -170,6 +213,9 @@
                             <Setter TargetName="hover" Property="Opacity" Value="0" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -180,21 +226,27 @@
     <Style x:Key="PillButton" TargetType="Button">
         <Setter Property="Background" Value="#662A3040" />
         <Setter Property="Foreground" Value="#FFE8ECF4" />
-        <Setter Property="Padding" Value="16,7" />
+        <Setter Property="Padding" Value="16,8" />
         <Setter Property="FontSize" Value="{StaticResource FsSmall}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{TemplateBinding Background}"
-                            CornerRadius="{StaticResource RadiusSmall}" Padding="{TemplateBinding Padding}"
-                            BorderBrush="{StaticResource Stroke}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          TextBlock.FontSize="{TemplateBinding FontSize}"
-                                          TextBlock.FontWeight="{TemplateBinding FontWeight}"
-                                          TextBlock.Foreground="{TemplateBinding Foreground}" />
-                    </Border>
+                    <Grid>
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource RadiusSmall}" Padding="{TemplateBinding Padding}"
+                                BorderBrush="{StaticResource Stroke}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextBlock.FontSize="{TemplateBinding FontSize}"
+                                              TextBlock.FontWeight="{TemplateBinding FontWeight}"
+                                              TextBlock.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusSmall}"
+                                BorderThickness="2" Margin="-2"
+                                BorderBrush="{DynamicResource Accent}"
+                                Opacity="0" IsHitTestVisible="False" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="#8C333A4D" />
@@ -210,6 +262,9 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="bd" Property="Opacity" Value="0.4" />
                             <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -227,16 +282,25 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="Transparent" CornerRadius="{StaticResource RadiusSmall}"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          TextBlock.FontSize="{TemplateBinding FontSize}"
-                                          TextBlock.Foreground="{TemplateBinding Foreground}" />
-                    </Border>
+                    <Grid>
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="{StaticResource RadiusSmall}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextBlock.FontSize="{TemplateBinding FontSize}"
+                                              TextBlock.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusSmall}"
+                                BorderThickness="1.5"
+                                BorderBrush="{DynamicResource Accent}"
+                                Opacity="0" IsHitTestVisible="False" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="#1FFFFFFF" />
                             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -246,7 +310,7 @@
 
     <!-- ====== 服务器卡片 ====== -->
     <!--
-      三态：默认 / hover（上浮 + 提亮）/ 选中（主题色描边 + 圆点实心）。
+      三态：默认 / hover（上浮 + 提亮）/ 选中（主题色描边 + 主题色底 + 圆点光晕）。
       hover 只动一层白色遮罩与位移，不碰背景色 —— 选中态的描边与底色由 DataTrigger 决定，
       两者互不覆盖，不用像旧实现那样在 C# 里判断「未选中才 hover」。
       提亮层必须盖住整张卡片（与 bd 同级），放进 bd 的内边距里会缩成一块浮在文字上的灰矩形。
@@ -270,55 +334,69 @@
                             </Border.Effect>
                         </Border>
                         <Border x:Name="bd" CornerRadius="{StaticResource RadiusMedium}"
-                                Padding="18,16" BorderThickness="1.4"
+                                Padding="16" BorderThickness="1.4"
                                 Background="{StaticResource CardBg}" BorderBrush="{StaticResource Stroke}">
                             <ContentPresenter />
                         </Border>
+                        <!-- 选中态的主题色氛围层：盖在内容之上、描边之下 -->
+                        <Border x:Name="Wash" CornerRadius="{StaticResource RadiusMedium}"
+                                Background="{DynamicResource AccentWash}" Opacity="0" IsHitTestVisible="False" />
                         <Border x:Name="Hover" CornerRadius="{StaticResource RadiusMedium}"
                                 Background="#0AFFFFFF" Opacity="0" IsHitTestVisible="False" />
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusMedium}"
+                                BorderThickness="2" Margin="-3"
+                                BorderBrush="{DynamicResource TextPrimary}"
+                                Opacity="0" IsHitTestVisible="False" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Trigger.EnterActions>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <MultiTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="Y"
-                                                         To="-3" Duration="0:0:0.18">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
+                                                         To="-2" Duration="{StaticResource DurFast}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                         <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
-                                                         To="1" Duration="0:0:0.18" />
+                                                         To="1" Duration="{StaticResource DurFast}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                         <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
-                                                         To="1" Duration="0:0:0.18" />
+                                                         To="1" Duration="{StaticResource DurFast}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
+                            </MultiTrigger.EnterActions>
+                            <MultiTrigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="Y"
-                                                         To="0" Duration="0:0:0.2">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
+                                                         To="0" Duration="{StaticResource DurNormal}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                         <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
-                                                         To="0" Duration="0:0:0.2" />
+                                                         To="0" Duration="{StaticResource DurNormal}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                         <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
-                                                         To="0" Duration="0:0:0.2" />
+                                                         To="0" Duration="{StaticResource DurNormal}"
+                                                         EasingFunction="{StaticResource EaseOut}" />
                                     </Storyboard>
                                 </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
+                            </MultiTrigger.ExitActions>
+                        </MultiTrigger>
                         <DataTrigger Binding="{Binding IsTarget}" Value="True">
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Accent}" />
                             <Setter TargetName="bd" Property="Background" Value="{StaticResource CardBgHover}" />
+                            <Setter TargetName="Wash" Property="Opacity" Value="1" />
                         </DataTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="bd" Property="Opacity" Value="0.55" />
+                            <Setter TargetName="Wash" Property="Opacity" Value="0" />
                             <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="0.9" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -326,7 +404,7 @@
         </Setter>
     </Style>
 
-    <!-- 服务器卡片左上角的选中圆点 -->
+    <!-- 服务器卡片左上角的选中圆点：选中时带主题色光晕 -->
     <Style x:Key="ServerDot" TargetType="Border">
         <Setter Property="Width" Value="12" />
         <Setter Property="Height" Value="12" />
@@ -340,13 +418,19 @@
             <DataTrigger Binding="{Binding IsTarget}" Value="True">
                 <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
                 <Setter Property="Background" Value="{DynamicResource Accent}" />
+                <Setter Property="Effect">
+                    <Setter.Value>
+                        <DropShadowEffect BlurRadius="8" ShadowDepth="0" Opacity="0.85"
+                                          Color="{DynamicResource AccentColor}" />
+                    </Setter.Value>
+                </Setter>
             </DataTrigger>
         </Style.Triggers>
     </Style>
 
     <!-- 徽标（「当前」标签）：底色与文字跟随主题色 -->
     <Style x:Key="AccentBadge" TargetType="Border">
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
         <Setter Property="Padding" Value="8,2" />
         <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -355,7 +439,7 @@
     <!-- ====== 状态 chip ====== -->
     <Style x:Key="ChipBorder" TargetType="Border">
         <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
-        <Setter Property="Padding" Value="11,5" />
+        <Setter Property="Padding" Value="12,4" />
         <Setter Property="Margin" Value="8,0,0,0" />
         <Setter Property="Background" Value="{StaticResource CardBg}" />
         <Setter Property="BorderBrush" Value="{StaticResource Stroke}" />
@@ -382,7 +466,7 @@
         <Setter Property="CaretBrush" Value="White" />
         <Setter Property="BorderBrush" Value="{StaticResource Stroke}" />
         <Setter Property="FontSize" Value="{StaticResource FsSmall}" />
-        <Setter Property="Padding" Value="11,8" />
+        <Setter Property="Padding" Value="12,8" />
         <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
@@ -402,6 +486,9 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource StrokeStrong}" />
                         </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="bd" Property="Opacity" Value="0.5" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -410,8 +497,9 @@
 
     <!-- 圆角滑杆（皮肤不透明度），填充色跟随主题色 -->
     <Style x:Key="FancySlider" TargetType="Slider">
-        <Setter Property="Height" Value="22" />
+        <Setter Property="Height" Value="24" />
         <Setter Property="IsMoveToPointEnabled" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Slider">
@@ -437,10 +525,27 @@
                                 </RepeatButton>
                             </Track.IncreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb Width="16" Height="16">
+                                <Thumb Width="18" Height="18">
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Ellipse Fill="#FFF2F4F8" Stroke="#66000000" StrokeThickness="1" />
+                                            <Grid>
+                                                <!-- 焦点/拖动反馈环：滑杆的 Thumb 是纯图形，键盘用户看不到焦点 -->
+                                                <Ellipse x:Name="Halo" Width="18" Height="18"
+                                                         Fill="{DynamicResource AccentGlow}" Opacity="0" />
+                                                <Ellipse Width="14" Height="14" Fill="#FFF2F4F8"
+                                                         Stroke="#66000000" StrokeThickness="1" />
+                                            </Grid>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Halo" Property="Opacity" Value="1" />
+                                                </Trigger>
+                                                <Trigger Property="IsDragging" Value="True">
+                                                    <Setter TargetName="Halo" Property="Opacity" Value="1" />
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter TargetName="Halo" Property="Opacity" Value="1" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
                                         </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>
@@ -494,8 +599,11 @@
     </Style>
 
     <!-- ====== 进度条 ====== -->
-    <!-- 流光由 IsBusy 触发：旧实现是在 C# 里对模板 FindName 出来的 TranslateTransform 手动
-         BeginAnimation，现在交给 DataTrigger，界面状态与 VM 一一对应。 -->
+    <!--
+      流光用 GradientStop.Offset 动画（0→1 的相对值）而不是 TranslateTransform 的像素位移：
+      旧实现写死 From=-90 To=520，窗口一宽流光就扫不到尾。Offset 是比例，宽度自适应。
+      流光由 IsBusy 触发，界面状态与 VM 一一对应。
+    -->
     <Style x:Key="SlimProgress" TargetType="ProgressBar">
         <Setter Property="Height" Value="6" />
         <Setter Property="Background" Value="#22FFFFFF" />
@@ -510,17 +618,17 @@
                         <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}"
                                 CornerRadius="3" HorizontalAlignment="Left">
                             <Grid ClipToBounds="True">
-                                <Border Width="90" HorizontalAlignment="Left" Opacity="0.4">
+                                <Border>
                                     <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <!-- 三个可动 stop 一起从左滑到右：stop1/stop2/stop3 初始都压到 1（不可见） -->
+                                        <LinearGradientBrush x:Name="ShineBrush" StartPoint="0,0" EndPoint="1,0">
                                             <GradientStop Color="#00FFFFFF" Offset="0" />
-                                            <GradientStop Color="#FFFFFFFF" Offset="0.5" />
+                                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                                            <GradientStop Color="#59FFFFFF" Offset="1" />
+                                            <GradientStop Color="#00FFFFFF" Offset="1" />
                                             <GradientStop Color="#00FFFFFF" Offset="1" />
                                         </LinearGradientBrush>
                                     </Border.Background>
-                                    <Border.RenderTransform>
-                                        <TranslateTransform x:Name="Shine" X="-90" />
-                                    </Border.RenderTransform>
                                 </Border>
                             </Grid>
                         </Border>
@@ -530,8 +638,20 @@
                             <DataTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="Shine" Storyboard.TargetProperty="X"
-                                                         From="-90" To="520" Duration="0:0:1.1"
+                                        <DoubleAnimation Storyboard.TargetName="ShineBrush"
+                                                         Storyboard.TargetProperty="GradientStops[1].Offset"
+                                                         From="0" To="1" Duration="{StaticResource DurLoop}"
+                                                         EasingFunction="{StaticResource EaseInOut}"
+                                                         RepeatBehavior="Forever" />
+                                        <DoubleAnimation Storyboard.TargetName="ShineBrush"
+                                                         Storyboard.TargetProperty="GradientStops[2].Offset"
+                                                         From="0.25" To="1" Duration="{StaticResource DurLoop}"
+                                                         EasingFunction="{StaticResource EaseInOut}"
+                                                         RepeatBehavior="Forever" />
+                                        <DoubleAnimation Storyboard.TargetName="ShineBrush"
+                                                         Storyboard.TargetProperty="GradientStops[3].Offset"
+                                                         From="0.5" To="1" Duration="{StaticResource DurLoop}"
+                                                         EasingFunction="{StaticResource EaseInOut}"
                                                          RepeatBehavior="Forever" />
                                     </Storyboard>
                                 </BeginStoryboard>
@@ -539,8 +659,15 @@
                             <DataTrigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="Shine" Storyboard.TargetProperty="X"
-                                                         To="-90" Duration="0:0:0.2" />
+                                        <DoubleAnimation Storyboard.TargetName="ShineBrush"
+                                                         Storyboard.TargetProperty="GradientStops[1].Offset"
+                                                         To="1" Duration="{StaticResource DurNormal}" />
+                                        <DoubleAnimation Storyboard.TargetName="ShineBrush"
+                                                         Storyboard.TargetProperty="GradientStops[2].Offset"
+                                                         To="1" Duration="{StaticResource DurNormal}" />
+                                        <DoubleAnimation Storyboard.TargetName="ShineBrush"
+                                                         Storyboard.TargetProperty="GradientStops[3].Offset"
+                                                         To="1" Duration="{StaticResource DurNormal}" />
                                     </Storyboard>
                                 </BeginStoryboard>
                             </DataTrigger.ExitActions>
@@ -555,46 +682,58 @@
     <!--
       WPF-UI 自带的导航项模板把行高写死 40，三个游戏挤在侧栏顶部、下面空一大片。
       这里按 Tag 区分两种形态：游戏项做成大卡片（56 图标 + 主名/英文副名），
-      工具项保持紧凑单行。
+      工具项保持紧凑单行。选中项带主题色光晕，切游戏时侧栏会跟着变色。
     -->
     <ControlTemplate x:Key="NavItemTemplate" TargetType="{x:Type ui:NavigationViewItem}">
-        <Border x:Name="Bd"
-                Background="Transparent"
-                BorderBrush="Transparent"
-                BorderThickness="1"
-                CornerRadius="{StaticResource RadiusMedium}"
-                Padding="10,12">
-            <Grid>
-                <Grid x:Name="GameRow">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <ContentPresenter Grid.Column="0"
-                                      Content="{TemplateBinding Icon}"
-                                      VerticalAlignment="Center"
-                                      Margin="0,0,12,0" />
-                    <ContentPresenter Grid.Column="1"
-                                      Content="{TemplateBinding Content}"
-                                      ContentTemplate="{TemplateBinding ContentTemplate}"
-                                      VerticalAlignment="Center" />
-                </Grid>
+        <Grid>
+            <Border x:Name="Glow" CornerRadius="{StaticResource RadiusMedium}"
+                    Background="{DynamicResource AccentGlow}" Opacity="0" IsHitTestVisible="False">
+                <Border.Effect>
+                    <BlurEffect Radius="16" />
+                </Border.Effect>
+            </Border>
+            <Border x:Name="Bd"
+                    Background="Transparent"
+                    BorderBrush="Transparent"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource RadiusMedium}"
+                    Padding="10,12">
+                <Grid>
+                    <Grid x:Name="GameRow">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ContentPresenter Grid.Column="0"
+                                          Content="{TemplateBinding Icon}"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,12,0" />
+                        <ContentPresenter Grid.Column="1"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          VerticalAlignment="Center" />
+                    </Grid>
 
-                <StackPanel x:Name="ToolRow"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center"
-                            Visibility="Collapsed">
-                    <ContentPresenter Content="{TemplateBinding Icon}"
-                                      VerticalAlignment="Center"
-                                      TextElement.FontSize="18"
-                                      Margin="0,0,12,0" />
-                    <TextBlock Text="{TemplateBinding Content}"
-                               VerticalAlignment="Center"
-                               FontSize="{StaticResource FsBody}"
-                               Foreground="{StaticResource TextSecondary}" />
-                </StackPanel>
-            </Grid>
-        </Border>
+                    <StackPanel x:Name="ToolRow"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                        <ContentPresenter Content="{TemplateBinding Icon}"
+                                          VerticalAlignment="Center"
+                                          TextElement.FontSize="18"
+                                          Margin="0,0,12,0" />
+                        <TextBlock Text="{TemplateBinding Content}"
+                                   VerticalAlignment="Center"
+                                   FontSize="{StaticResource FsBody}"
+                                   Foreground="{StaticResource TextSecondary}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusMedium}"
+                    BorderThickness="2" Margin="-2"
+                    BorderBrush="{DynamicResource Accent}"
+                    Opacity="0" IsHitTestVisible="False" />
+        </Grid>
         <ControlTemplate.Triggers>
             <Trigger Property="Tag" Value="{x:Null}">
                 <Setter TargetName="GameRow" Property="Visibility" Value="Collapsed" />
@@ -610,8 +749,12 @@
                 <Setter TargetName="Bd" Property="Background" Value="#22FFFFFF" />
             </Trigger>
             <Trigger Property="IsActive" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}" />
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentWash}" />
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentLine}" />
+                <Setter TargetName="Glow" Property="Opacity" Value="0.7" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
             </Trigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -619,13 +762,13 @@
     <DataTemplate x:Key="GameNavContentTemplate">
         <StackPanel VerticalAlignment="Center">
             <TextBlock Text="{Binding DisplayName}"
-                       FontSize="{StaticResource FsStrong}"
+                       FontSize="{StaticResource FsBody}"
                        FontWeight="SemiBold"
                        Foreground="{StaticResource TextPrimary}" />
             <TextBlock Text="{Binding ShortSubtitle}"
                        FontSize="{StaticResource FsCaption}"
                        Foreground="{StaticResource TextSecondary}"
-                       Margin="0,3,0,0" />
+                       Margin="0,4,0,0" />
         </StackPanel>
     </DataTemplate>
 
@@ -637,22 +780,29 @@
         <Setter Property="FontSize" Value="{StaticResource FsBody}" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
-                    <StackPanel Orientation="Horizontal" Background="Transparent">
-                        <Border x:Name="box" Width="18" Height="18" CornerRadius="5"
-                                BorderThickness="1.4" BorderBrush="{StaticResource StrokeStrong}"
-                                Background="{StaticResource FieldBg}" VerticalAlignment="Center">
-                            <ui:SymbolIcon x:Name="mark" Symbol="Checkmark24" FontSize="12"
-                                           Foreground="{DynamicResource OnAccent}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           Opacity="0" />
-                        </Border>
-                        <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"
-                                          TextBlock.FontSize="{TemplateBinding FontSize}"
-                                          TextBlock.Foreground="{TemplateBinding Foreground}" />
-                    </StackPanel>
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="box" Width="18" Height="18" CornerRadius="5"
+                                    BorderThickness="1.4" BorderBrush="{StaticResource StrokeStrong}"
+                                    Background="{StaticResource FieldBg}" VerticalAlignment="Center">
+                                <ui:SymbolIcon x:Name="mark" Symbol="Checkmark24" FontSize="12"
+                                               Foreground="{DynamicResource OnAccent}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Opacity="0" />
+                            </Border>
+                            <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"
+                                              TextBlock.FontSize="{TemplateBinding FontSize}"
+                                              TextBlock.Foreground="{TemplateBinding Foreground}" />
+                        </StackPanel>
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusSmall}"
+                                BorderThickness="1.5" Margin="-3"
+                                BorderBrush="{DynamicResource Accent}"
+                                Opacity="0" IsHitTestVisible="False" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="box" Property="Background" Value="{DynamicResource Accent}" />
@@ -668,6 +818,9 @@
                             <Setter Property="Opacity" Value="0.45" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -681,16 +834,23 @@
         <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
         <Setter Property="Padding" Value="16,8" />
         <Setter Property="Margin" Value="0,0,8,0" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="bd" Background="{StaticResource CardBg}"
-                            BorderBrush="{StaticResource Stroke}" BorderThickness="1"
-                            CornerRadius="{StaticResource RadiusSmall}" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          TextBlock.FontSize="{TemplateBinding FontSize}"
-                                          TextBlock.Foreground="{TemplateBinding Foreground}" />
-                    </Border>
+                    <Grid>
+                        <Border x:Name="bd" Background="{StaticResource CardBg}"
+                                BorderBrush="{StaticResource Stroke}" BorderThickness="1"
+                                CornerRadius="{StaticResource RadiusSmall}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextBlock.FontSize="{TemplateBinding FontSize}"
+                                              TextBlock.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusSmall}"
+                                BorderThickness="2" Margin="-2"
+                                BorderBrush="{DynamicResource Accent}"
+                                Opacity="0" IsHitTestVisible="False" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoft}" />
@@ -703,6 +863,9 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />
                             <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -729,17 +892,11 @@
                     <BeginStoryboard>
                         <Storyboard>
                             <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
-                                             To="1.03" Duration="0:0:0.18">
-                                <DoubleAnimation.EasingFunction>
-                                    <CubicEase EasingMode="EaseOut" />
-                                </DoubleAnimation.EasingFunction>
-                            </DoubleAnimation>
+                                             To="1.03" Duration="{StaticResource DurFast}"
+                                             EasingFunction="{StaticResource EaseOut}" />
                             <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
-                                             To="1.03" Duration="0:0:0.18">
-                                <DoubleAnimation.EasingFunction>
-                                    <CubicEase EasingMode="EaseOut" />
-                                </DoubleAnimation.EasingFunction>
-                            </DoubleAnimation>
+                                             To="1.03" Duration="{StaticResource DurFast}"
+                                             EasingFunction="{StaticResource EaseOut}" />
                         </Storyboard>
                     </BeginStoryboard>
                 </Trigger.EnterActions>
@@ -747,9 +904,11 @@
                     <BeginStoryboard>
                         <Storyboard>
                             <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
-                                             To="1" Duration="0:0:0.2" />
+                                             To="1" Duration="{StaticResource DurNormal}"
+                                             EasingFunction="{StaticResource EaseOut}" />
                             <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
-                                             To="1" Duration="0:0:0.2" />
+                                             To="1" Duration="{StaticResource DurNormal}"
+                                             EasingFunction="{StaticResource EaseOut}" />
                         </Storyboard>
                     </BeginStoryboard>
                 </Trigger.ExitActions>

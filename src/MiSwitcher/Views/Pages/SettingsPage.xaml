@@ -6,9 +6,7 @@
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:vm="clr-namespace:MiSwitcher.ViewModels"
       mc:Ignorable="d"
-      d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}"
-      FontFamily="Microsoft YaHei UI"
-      TextOptions.TextFormattingMode="Ideal">
+      d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}">
 
     <Grid Margin="{StaticResource PageMargin}">
         <Grid.RowDefinitions>
@@ -60,7 +58,8 @@
                                                        VerticalAlignment="Center" />
                                             <TextBox Grid.Column="1"
                                                      Style="{StaticResource RoundedTextBox}"
-                                                     Text="{Binding GamePath, UpdateSourceTrigger=PropertyChanged}" />
+                                                     Text="{Binding GamePath, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="{Binding GamePath}" />
                                             <Button Grid.Column="2"
                                                     Style="{StaticResource PillButton}"
                                                     Margin="10,0,0,0"
@@ -80,7 +79,8 @@
                                                        VerticalAlignment="Center" />
                                             <TextBox Grid.Column="1"
                                                      Style="{StaticResource RoundedTextBox}"
-                                                     Text="{Binding PackPath, UpdateSourceTrigger=PropertyChanged}" />
+                                                     Text="{Binding PackPath, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="{Binding PackPath}" />
                                             <Button Grid.Column="2"
                                                     Style="{StaticResource PillButton}"
                                                     Margin="10,0,0,0"

@@ -8,7 +8,6 @@
       xmlns:ctl="clr-namespace:MiSwitcher.Views.Controls"
       mc:Ignorable="d"
       d:DataContext="{d:DesignInstance Type=vm:DashboardViewModel}"
-      FontFamily="Microsoft YaHei UI"
       TextOptions.TextFormattingMode="Ideal">
 
     <Grid Margin="{StaticResource PageMargin}">
@@ -16,7 +15,19 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <!-- 日志折叠时把这一行收成 Auto，否则 * 行会照常吃掉剩余高度、页面底部留一大片空白 -->
+            <RowDefinition>
+                <RowDefinition.Style>
+                    <Style TargetType="RowDefinition">
+                        <Setter Property="Height" Value="*" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ShowLog}" Value="False">
+                                <Setter Property="Height" Value="Auto" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </RowDefinition.Style>
+            </RowDefinition>
         </Grid.RowDefinitions>
 
         <!-- ============ 顶部：当前游戏状态 + 三服选择 ============ -->
@@ -32,11 +43,11 @@
                                FontSize="{StaticResource FsBody}"
                                Foreground="{StaticResource TextSecondary}"
                                VerticalAlignment="Bottom"
-                               Margin="14,0,0,6" />
+                               Margin="12,0,0,4" />
                 </StackPanel>
 
                 <!-- 状态 chip -->
-                <WrapPanel Margin="0,14,0,0">
+                <WrapPanel Margin="0,16,0,0">
                     <Border Style="{StaticResource AccentChipBorder}" Margin="0" ToolTip="{Binding CurrentServerDetail}">
                         <TextBlock Text="{Binding CurrentServerText}"
                                    FontSize="{StaticResource FsSmall}"
@@ -52,16 +63,17 @@
                             <Style TargetType="Border" BasedOn="{StaticResource ChipBorder}">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsVersionMismatch}" Value="True">
-                                        <Setter Property="Background" Value="#26E8B45A" />
+                                        <Setter Property="Background" Value="{StaticResource WarningSoft}" />
                                         <Setter Property="BorderBrush" Value="{StaticResource Warning}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Border.Style>
-                        <TextBlock Style="{StaticResource ChipText}" Text="{Binding PackVersionText}" />
+                        <TextBlock Style="{StaticResource ChipText}" Text="{Binding PackVersionText}"
+                                   ToolTip="{Binding VersionHint}" />
                     </Border>
                     <Border Style="{StaticResource ChipBorder}"
-                            Background="#26E8736F" BorderBrush="{StaticResource Danger}"
+                            Background="{StaticResource DangerSoft}" BorderBrush="{StaticResource Danger}"
                             Visibility="{Binding IsConfigured, Converter={StaticResource InverseBoolToVis}}">
                         <TextBlock Style="{StaticResource ChipText}" Text="路径未配置" />
                     </Border>
@@ -72,7 +84,7 @@
                            Margin="2,24,0,12" />
 
                 <!-- 三张卡片：外层负边距抵消卡片自身间距，让左右边缘与面板内边距对齐 -->
-                <ItemsControl ItemsSource="{Binding ServerCards}" Margin="-6,0">
+                <ItemsControl ItemsSource="{Binding ServerCards}" Margin="-8,0">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <UniformGrid Columns="3" />
@@ -81,7 +93,9 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Style="{StaticResource ServerCardButton}"
-                                    Margin="6,0"
+                                    Margin="8,0"
+                                    AutomationProperties.Name="{Binding Name}"
+                                    AutomationProperties.HelpText="{Binding LoginDesc}"
                                     IsEnabled="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBool}}"
                                     Command="{Binding DataContext.SelectCardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     CommandParameter="{Binding}">
@@ -92,7 +106,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <Border Style="{StaticResource ServerDot}" Margin="0,0,10,0" />
+                                        <Border Style="{StaticResource ServerDot}" Margin="0,0,12,0" />
                                         <TextBlock Grid.Column="1"
                                                    Text="{Binding Name}"
                                                    FontSize="{StaticResource FsTitle}"
@@ -112,11 +126,11 @@
                                     <TextBlock Text="{Binding LoginDesc}"
                                                FontSize="{StaticResource FsSmall}"
                                                Foreground="{StaticResource TextSecondary}"
-                                               Margin="22,0,0,0"
+                                               Margin="24,0,0,0"
                                                TextTrimming="CharacterEllipsis" />
                                     <TextBlock Text="{Binding Hint}"
                                                FontSize="{StaticResource FsCaption}"
-                                               Margin="22,10,0,0"
+                                               Margin="24,12,0,0"
                                                TextTrimming="CharacterEllipsis">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
@@ -138,7 +152,9 @@
         </Border>
 
         <!-- ============ 操作条 ============ -->
-        <Grid Grid.Row="1" Margin="2,18,2,0">
+        <!-- 只留主操作与三个常用入口。次要操作（游戏目录/复制/日志目录/收起日志）已移进日志面板
+             标题栏：原先左右两组加起来 858px，最小窗口下可用宽度只有 740px，必然重叠。 -->
+        <Grid Grid.Row="1" Margin="2,16,2,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                 <Button Style="{StaticResource AccentButton}"
                         Background="{Binding SwitchBackground}"
@@ -164,20 +180,14 @@
                         <TextBlock Text="启动游戏" Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding OpenGameDirCommand}">
-                    <StackPanel Orientation="Horizontal">
-                        <ui:SymbolIcon Symbol="FolderOpen24" FontSize="13" VerticalAlignment="Center" />
-                        <TextBlock Text="游戏目录" Margin="8,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-                <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding CollectPersistentCommand}"
+                <Button Style="{StaticResource GlassButton}" Margin="12,0,0,0" Command="{Binding CollectPersistentCommand}"
                         IsEnabled="{Binding CanCollectPersistent}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="Save24" FontSize="13" VerticalAlignment="Center" />
                         <TextBlock Text="采集 Persistent" Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource GlassButton}" Margin="10,0,0,0" Command="{Binding RefreshStatusCommand}"
+                <Button Style="{StaticResource GlassButton}" Margin="12,0,0,0" Command="{Binding RefreshStatusCommand}"
                         IsEnabled="{Binding CanRefresh}">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="ArrowSync24" FontSize="13" VerticalAlignment="Center" />
@@ -185,7 +195,7 @@
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource LinkButton}"
-                        Margin="6,0,0,0"
+                        Margin="8,0,0,0"
                         VerticalAlignment="Center"
                         Content="{Binding LogToggleText}"
                         Command="{Binding ToggleLogCommand}" />
@@ -197,7 +207,7 @@
             <ProgressBar Style="{StaticResource SlimProgress}" Value="{Binding Progress}" Maximum="100"
                          Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}" />
             <TextBlock Text="{Binding StageText}"
-                       Margin="2,10,0,0"
+                       Margin="2,12,0,0"
                        FontSize="{StaticResource FsSmall}"
                        TextWrapping="Wrap">
                 <TextBlock.Style>
@@ -214,9 +224,21 @@
         </StackPanel>
 
         <!-- ============ 日志 ============ -->
-        <Border Grid.Row="3" Style="{StaticResource GlassPanel}" Margin="0,16,0,0" Padding="18,14"
+        <Border Grid.Row="3" Style="{StaticResource GlassPanel}" Margin="0,16,0,0" Padding="20,16"
                 Visibility="{Binding ShowLog, Converter={StaticResource BoolToVis}}">
-            <ctl:LogPanel Lines="{Binding LogLines}" />
+            <ctl:LogPanel Lines="{Binding LogLines}">
+                <ctl:LogPanel.HeaderContent>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource LinkButton}" Content="游戏目录"
+                                Command="{Binding OpenGameDirCommand}" />
+                        <Button Style="{StaticResource LinkButton}" Content="复制日志"
+                                Command="{Binding CopyLogCommand}"
+                                IsEnabled="{Binding HasLog}" />
+                        <Button Style="{StaticResource LinkButton}" Content="日志目录"
+                                Command="{Binding OpenLogDirCommand}" />
+                    </StackPanel>
+                </ctl:LogPanel.HeaderContent>
+            </ctl:LogPanel>
         </Border>
     </Grid>
 </UserControl>

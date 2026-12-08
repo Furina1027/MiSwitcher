@@ -4,16 +4,20 @@
 
     <!--
       设计令牌：改 UI 只改这里，XAML / .cs 里不写颜色与尺寸字面量。
-      · 圆角三档：8 小控件 / 12 控件与卡片 / 16 面板与弹窗
-      · 字号六档：11 辅助 / 12 正文小 / 13 正文 / 15 强调 / 17 小标题 / 30 大标题
-      · 页面间距目前用字面量（PageMargin / PanelPadding 已收敛），需要时再补间距令牌
-      · 主题色四个 DynamicResource（Accent / AccentSoft / AccentDeep / OnAccent），
-        换游戏时由 AccentService 整体替换
+      · 字体：UiFont 西文优先 Segoe UI Variable，中文回退微软雅黑 UI；MonoFont 供路径/日志/版本号用
+      · 字号五档：11 辅助 / 12 次要 / 14 正文 / 18 小标题 / 30 大标题
+      · 间距基准 4：4 / 8 / 12 / 16 / 24 / 32，非对称边距也必须取 4 的倍数
+      · 圆角三档：6 小控件 / 10 控件与卡片 / 14 面板与弹窗
+      · 主题色七个 DynamicResource：换游戏时由 AccentService 整体替换
+      · 动效：统一走 DurFast / DurNormal / DurSlow + EaseOut，不要写字面量时长
     -->
+
+    <!-- ====== 字体 ====== -->
+    <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
+    <FontFamily x:Key="MonoFont">Consolas, Microsoft YaHei UI</FontFamily>
 
     <!-- ====== 基础色板 ====== -->
     <Color x:Key="PanelColor">#F2161922</Color>
-    <Color x:Key="PanelSolidColor">#FF171A23</Color>
     <Color x:Key="CardColor">#661A1E28</Color>
     <Color x:Key="CardHoverColor">#99242836</Color>
     <Color x:Key="FieldColor">#66202430</Color>
@@ -24,14 +28,23 @@
     <Color x:Key="TextSecondaryColor">#FFC9D0DE</Color>
     <Color x:Key="TextDimColor">#FF9AA3B5</Color>
 
-    <!-- 语义色：成功 / 警告 / 错误 / 信息，弹窗与日志共用 -->
+    <!-- 语义色：弹窗与日志共用；Soft 版是同色的 15% alpha，用于 chip / 提示条底色 -->
     <Color x:Key="SuccessColor">#FF6FD08C</Color>
     <Color x:Key="WarningColor">#FFE8B45A</Color>
     <Color x:Key="DangerColor">#FFE8736F</Color>
     <Color x:Key="InfoColor">#FF6FB8E8</Color>
+    <Color x:Key="SuccessSoftColor">#266FD08C</Color>
+    <Color x:Key="WarningSoftColor">#26E8B45A</Color>
+    <Color x:Key="DangerSoftColor">#26E8736F</Color>
+
+    <!-- 日志正文与时间戳：独立于正文层级，避免日志面板压过主信息 -->
+    <Color x:Key="LogTextColor">#FFB9C2D4</Color>
+    <Color x:Key="LogTimeColor">#59FFFFFF</Color>
+
+    <!-- 「不使用皮肤」那一格的底色：必须是实色，否则会透出下层皮肤图 -->
+    <Color x:Key="EmptySkinColor">#FF2A2E3A</Color>
 
     <SolidColorBrush x:Key="PanelBg" Color="{StaticResource PanelColor}" />
-    <SolidColorBrush x:Key="PopupBg" Color="{StaticResource PanelSolidColor}" />
     <SolidColorBrush x:Key="CardBg" Color="{StaticResource CardColor}" />
     <SolidColorBrush x:Key="CardBgHover" Color="{StaticResource CardHoverColor}" />
     <SolidColorBrush x:Key="FieldBg" Color="{StaticResource FieldColor}" />
@@ -46,11 +59,26 @@
     <SolidColorBrush x:Key="Warning" Color="{StaticResource WarningColor}" />
     <SolidColorBrush x:Key="Danger" Color="{StaticResource DangerColor}" />
     <SolidColorBrush x:Key="Info" Color="{StaticResource InfoColor}" />
+    <SolidColorBrush x:Key="SuccessSoft" Color="{StaticResource SuccessSoftColor}" />
+    <SolidColorBrush x:Key="WarningSoft" Color="{StaticResource WarningSoftColor}" />
+    <SolidColorBrush x:Key="DangerSoft" Color="{StaticResource DangerSoftColor}" />
+    <SolidColorBrush x:Key="LogText" Color="{StaticResource LogTextColor}" />
+    <SolidColorBrush x:Key="LogTime" Color="{StaticResource LogTimeColor}" />
+    <SolidColorBrush x:Key="EmptySkinBg" Color="{StaticResource EmptySkinColor}" />
 
-    <!-- ====== 主题色（换游戏时由 AccentService 整体替换） ====== -->
-    <SolidColorBrush x:Key="Accent" Color="#FFE8B45A" />
+    <!-- ====== 主题色（换游戏时由 AccentService 整体替换，初值取原神金）====== -->
+    <!-- Accent 主色 / AccentSoft 20% 底色 / AccentLine 45% 描边 / AccentWash 10% 卡片底
+         / AccentGlow 30% 光晕 / AccentDeep 深色渐变终点 / OnAccent 压在主题色上的前景
+         AccentColor / AccentDeepColor 是 Color 版本：DropShadowEffect.Color 与
+         GradientStop.Color 只接受 Color，不能吃画刷资源。 -->
+    <Color x:Key="AccentColor">#FFE8B45A</Color>
+    <Color x:Key="AccentDeepColor">#FF7A5418</Color>
+    <SolidColorBrush x:Key="Accent" Color="{StaticResource AccentColor}" />
     <SolidColorBrush x:Key="AccentSoft" Color="#33E8B45A" />
-    <SolidColorBrush x:Key="AccentDeep" Color="#FF7A5418" />
+    <SolidColorBrush x:Key="AccentLine" Color="#73E8B45A" />
+    <SolidColorBrush x:Key="AccentWash" Color="#1AE8B45A" />
+    <SolidColorBrush x:Key="AccentGlow" Color="#4DE8B45A" />
+    <SolidColorBrush x:Key="AccentDeep" Color="{StaticResource AccentDeepColor}" />
     <SolidColorBrush x:Key="OnAccent" Color="#FF161208" />
 
     <!-- ====== 背景层 ====== -->
@@ -75,19 +103,30 @@
     <!-- ====== 字号 ====== -->
     <sys:Double x:Key="FsCaption">11</sys:Double>
     <sys:Double x:Key="FsSmall">12</sys:Double>
-    <sys:Double x:Key="FsBody">13</sys:Double>
-    <sys:Double x:Key="FsStrong">15</sys:Double>
-    <sys:Double x:Key="FsTitle">17</sys:Double>
+    <sys:Double x:Key="FsBody">14</sys:Double>
+    <sys:Double x:Key="FsTitle">18</sys:Double>
     <sys:Double x:Key="FsDisplay">30</sys:Double>
 
     <!-- ====== 页面边距 ====== -->
-    <Thickness x:Key="PageMargin">28,8,28,24</Thickness>
-    <Thickness x:Key="PanelPadding">26,22,26,24</Thickness>
+    <!-- 页面/面板边距走 4 的倍数；单值间距令牌试过一轮，XAML 里非对称 Margin 太普遍，
+         套令牌反而更长更绕，所以只保留这两个真正用得上的。 -->
+    <Thickness x:Key="PageMargin">24,8,24,24</Thickness>
+    <Thickness x:Key="PanelPadding">24</Thickness>
 
     <!-- ====== 圆角 ====== -->
-    <CornerRadius x:Key="RadiusSmall">8</CornerRadius>
-    <CornerRadius x:Key="RadiusMedium">12</CornerRadius>
-    <CornerRadius x:Key="RadiusLarge">16</CornerRadius>
+    <CornerRadius x:Key="RadiusSmall">6</CornerRadius>
+    <CornerRadius x:Key="RadiusMedium">10</CornerRadius>
+    <CornerRadius x:Key="RadiusLarge">14</CornerRadius>
+
+    <!-- ====== 动效 ====== -->
+    <!-- 时长分三档，缓动统一 EaseOut：起手快、收尾慢，才不会显得拖沓。DurSlow 给背景交叉淡入用。 -->
+    <Duration x:Key="DurFast">0:0:0.12</Duration>
+    <Duration x:Key="DurNormal">0:0:0.2</Duration>
+    <Duration x:Key="DurSlow">0:0:0.42</Duration>
+    <!-- 循环动效（按钮呼吸、进度流光）的单次周期 -->
+    <Duration x:Key="DurLoop">0:0:1.3</Duration>
+    <CubicEase x:Key="EaseOut" EasingMode="EaseOut" />
+    <CubicEase x:Key="EaseInOut" EasingMode="EaseInOut" />
 
     <!-- ====== 阴影 ====== -->
     <DropShadowEffect x:Key="TextShadow" BlurRadius="6" ShadowDepth="0" Opacity="0.7" />

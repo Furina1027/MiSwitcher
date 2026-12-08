@@ -101,6 +101,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISkinApplier
     [ObservableProperty]
     private double _skinOpacity = 1.0;
 
+    // 交叉淡入用的旧背景层：换皮肤或切游戏时把当前层挪到这里，新层在它上面淡入，
+    // 视觉上是旧图溶入新图而不是硬切。淡入结束后由壳调用 ClearPreviousBackdrop 释放。
+    [ObservableProperty]
+    private Brush? _previousBackgroundBrush;
+
+    [ObservableProperty]
+    private ImageSource? _previousSkinSource;
+
+    [ObservableProperty]
+    private double _previousSkinOpacity = 1.0;
+
     public void Apply(string? file, double opacity)
     {
         _settings.SkinFile = file ?? "";
@@ -119,6 +130,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISkinApplier
 
     public void Reapply()
     {
+        // 先把当前层挪到旧层，再算新层 —— 两层都绑定，壳据此播交叉淡入
+        PreviousBackgroundBrush = BackgroundBrush;
+        PreviousSkinSource = SkinSource;
+        PreviousSkinOpacity = SkinOpacity;
+
         var file = _settings.SkinFile;
         if (!string.IsNullOrWhiteSpace(file) && !Path.IsPathRooted(file))
         {
@@ -145,6 +161,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ISkinApplier
             SkinSource = null;
             BackgroundBrush = BuildThemeGradient();
         }
+    }
+
+    /// <summary>交叉淡入结束后释放旧背景层持有的图片（大 GIF 解码后占内存不小）。</summary>
+    public void ClearPreviousBackdrop()
+    {
+        PreviousSkinSource = null;
+        PreviousBackgroundBrush = null;
     }
 
     private Brush BuildThemeGradient()
