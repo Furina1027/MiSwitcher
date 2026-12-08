@@ -99,51 +99,58 @@
                                     IsEnabled="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBool}}"
                                     Command="{Binding DataContext.SelectCardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     CommandParameter="{Binding}">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border Style="{StaticResource ServerDot}" Margin="0,0,12,0" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding Name}"
-                                                   FontSize="{StaticResource FsTitle}"
-                                                   FontWeight="Bold"
-                                                   Foreground="{StaticResource TextPrimary}"
-                                                   VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <Border Grid.Column="2"
-                                                Style="{StaticResource AccentBadge}"
-                                                Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVis}}">
-                                            <TextBlock Text="当前"
-                                                       FontSize="{StaticResource FsCaption}"
+                                <Grid>
+                                    <!-- 右下角装饰图标：填住卡片下半部分的空白，同时强化主题色 -->
+                                    <ui:SymbolIcon Symbol="{Binding Icon}" FontSize="40"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                   Foreground="{DynamicResource Accent}" Opacity="0.12"
+                                                   IsHitTestVisible="False" />
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Style="{StaticResource ServerDot}" Margin="0,0,12,0" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding Name}"
+                                                       FontSize="{StaticResource FsTitle}"
                                                        FontWeight="Bold"
-                                                       Foreground="{DynamicResource Accent}" />
-                                        </Border>
-                                    </Grid>
-                                    <TextBlock Text="{Binding LoginDesc}"
-                                               FontSize="{StaticResource FsSmall}"
-                                               Foreground="{StaticResource TextSecondary}"
-                                               Margin="24,0,0,0"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding Hint}"
-                                               FontSize="{StaticResource FsCaption}"
-                                               Margin="24,12,0,0"
-                                               TextTrimming="CharacterEllipsis">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="{StaticResource TextDim}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsTarget}" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </StackPanel>
+                                                       Foreground="{StaticResource TextPrimary}"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <Border Grid.Column="2"
+                                                    Style="{StaticResource AccentBadge}"
+                                                    Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="当前"
+                                                           FontSize="{StaticResource FsCaption}"
+                                                           FontWeight="Bold"
+                                                           Foreground="{DynamicResource Accent}" />
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Text="{Binding LoginDesc}"
+                                                   FontSize="{StaticResource FsSmall}"
+                                                   Foreground="{StaticResource TextSecondary}"
+                                                   Margin="24,0,0,0"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Hint}"
+                                                   FontSize="{StaticResource FsCaption}"
+                                                   Margin="24,12,0,0"
+                                                   TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource TextDim}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsTarget}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Grid>
                             </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

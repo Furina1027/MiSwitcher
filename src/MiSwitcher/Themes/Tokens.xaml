@@ -17,9 +17,11 @@
     <FontFamily x:Key="MonoFont">Consolas, Microsoft YaHei UI</FontFamily>
 
     <!-- ====== 基础色板 ====== -->
-    <Color x:Key="PanelColor">#F2161922</Color>
-    <Color x:Key="CardColor">#661A1E28</Color>
-    <Color x:Key="CardHoverColor">#99242836</Color>
+    <!-- 面板与卡片都刻意留出透明度：皮肤图要能透上来，否则背景再好看也只是一张壁纸。
+         但正文要压在图上可读，所以面板停在 88% —— 再透标题就会被背景里的人物五官吃掉。 -->
+    <Color x:Key="PanelColor">#E0161922</Color>
+    <Color x:Key="CardColor">#5C1A1E28</Color>
+    <Color x:Key="CardHoverColor">#8C242836</Color>
     <Color x:Key="FieldColor">#66202430</Color>
     <Color x:Key="StrokeColor">#26FFFFFF</Color>
     <Color x:Key="StrokeStrongColor">#4DFFFFFF</Color>
@@ -82,16 +84,16 @@
     <SolidColorBrush x:Key="OnAccent" Color="#FF161208" />
 
     <!-- ====== 背景层 ====== -->
-    <!-- 左侧内容区压暗，保证皮肤图再亮文字也读得清 -->
+    <!-- 左侧内容区压暗，保证皮肤图再亮文字也读得清。右侧只压到 25%，别把皮肤图压成一片黑 -->
     <LinearGradientBrush x:Key="ScrimBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#B00A0C12" Offset="0" />
-        <GradientStop Color="#8A0A0C12" Offset="0.45" />
-        <GradientStop Color="#590A0C12" Offset="1" />
+        <GradientStop Color="#990A0C12" Offset="0" />
+        <GradientStop Color="#6B0A0C12" Offset="0.45" />
+        <GradientStop Color="#400A0C12" Offset="1" />
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="PanelStroke" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#40FFFFFF" Offset="0" />
-        <GradientStop Color="#12FFFFFF" Offset="1" />
+        <GradientStop Color="#66FFFFFF" Offset="0" />
+        <GradientStop Color="#1AFFFFFF" Offset="1" />
     </LinearGradientBrush>
 
     <!-- 皮肤图底部的压暗遮罩（卡片/面板叠在亮图上时保证可读） -->
@@ -105,7 +107,7 @@
     <sys:Double x:Key="FsSmall">12</sys:Double>
     <sys:Double x:Key="FsBody">14</sys:Double>
     <sys:Double x:Key="FsTitle">18</sys:Double>
-    <sys:Double x:Key="FsDisplay">30</sys:Double>
+    <sys:Double x:Key="FsDisplay">36</sys:Double>
 
     <!-- ====== 页面边距 ====== -->
     <!-- 页面/面板边距走 4 的倍数；单值间距令牌试过一轮，XAML 里非对称 Margin 太普遍，
@@ -130,6 +132,8 @@
 
     <!-- ====== 阴影 ====== -->
     <DropShadowEffect x:Key="TextShadow" BlurRadius="6" ShadowDepth="0" Opacity="0.7" />
+    <!-- 面板浮在皮肤图上，靠这层阴影把两者拉开；没有它半透明面板会糊进背景 -->
+    <DropShadowEffect x:Key="PanelShadow" BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.38" />
 
     <!-- ====== WPF-UI 主题资源覆盖：让导航内容区也透出皮肤 ====== -->
     <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />

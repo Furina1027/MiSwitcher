@@ -25,6 +25,7 @@
         <Setter Property="Background" Value="{StaticResource PanelBg}" />
         <Setter Property="BorderBrush" Value="{StaticResource PanelStroke}" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Effect" Value="{StaticResource PanelShadow}" />
     </Style>
 
     <!-- ====== 按钮 ====== -->
@@ -60,10 +61,10 @@
         <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
         <Setter Property="FontSize" Value="{StaticResource FsBody}" />
         <Setter Property="FontWeight" Value="Bold" />
-        <Setter Property="Padding" Value="28,12" />
+        <Setter Property="Padding" Value="32,14" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="MinWidth" Value="176" />
+        <Setter Property="MinWidth" Value="188" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -148,7 +149,7 @@
         <Setter Property="Background" Value="{StaticResource CardBg}" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
         <Setter Property="FontSize" Value="{StaticResource FsBody}" />
-        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="Padding" Value="18,10" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
@@ -226,7 +227,7 @@
     <Style x:Key="PillButton" TargetType="Button">
         <Setter Property="Background" Value="#662A3040" />
         <Setter Property="Foreground" Value="#FFE8ECF4" />
-        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="Padding" Value="18,10" />
         <Setter Property="FontSize" Value="{StaticResource FsSmall}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -333,6 +334,13 @@
                                 <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Opacity="0.45" />
                             </Border.Effect>
                         </Border>
+                        <!-- 选中态的主题色外发光：把「当前所在/已选定」从三张同色卡片里拎出来 -->
+                        <Border x:Name="Glow" CornerRadius="{StaticResource RadiusMedium}"
+                                Background="{DynamicResource AccentGlow}" Opacity="0" IsHitTestVisible="False">
+                            <Border.Effect>
+                                <BlurEffect Radius="14" />
+                            </Border.Effect>
+                        </Border>
                         <Border x:Name="bd" CornerRadius="{StaticResource RadiusMedium}"
                                 Padding="16" BorderThickness="1.4"
                                 Background="{StaticResource CardBg}" BorderBrush="{StaticResource Stroke}">
@@ -341,6 +349,17 @@
                         <!-- 选中态的主题色氛围层：盖在内容之上、描边之下 -->
                         <Border x:Name="Wash" CornerRadius="{StaticResource RadiusMedium}"
                                 Background="{DynamicResource AccentWash}" Opacity="0" IsHitTestVisible="False" />
+                        <!-- 顶边玻璃反光：用白色而不是主题色 —— 和整圈主题色描边区分开才看得出来 -->
+                        <Border x:Name="TopLine" Height="3" VerticalAlignment="Top" Margin="20,-1,20,0"
+                                CornerRadius="1.5" Opacity="0" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#00FFFFFF" Offset="0" />
+                                    <GradientStop Color="#B3FFFFFF" Offset="0.5" />
+                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
                         <Border x:Name="Hover" CornerRadius="{StaticResource RadiusMedium}"
                                 Background="#0AFFFFFF" Opacity="0" IsHitTestVisible="False" />
                         <Border x:Name="FocusRing" CornerRadius="{StaticResource RadiusMedium}"
@@ -358,7 +377,7 @@
                                 <BeginStoryboard>
                                     <Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="Y"
-                                                         To="-2" Duration="{StaticResource DurFast}"
+                                                         To="-4" Duration="{StaticResource DurFast}"
                                                          EasingFunction="{StaticResource EaseOut}" />
                                         <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
                                                          To="1" Duration="{StaticResource DurFast}"
@@ -389,10 +408,14 @@
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Accent}" />
                             <Setter TargetName="bd" Property="Background" Value="{StaticResource CardBgHover}" />
                             <Setter TargetName="Wash" Property="Opacity" Value="1" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="1" />
+                            <Setter TargetName="TopLine" Property="Opacity" Value="1" />
                         </DataTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="bd" Property="Opacity" Value="0.55" />
                             <Setter TargetName="Wash" Property="Opacity" Value="0" />
+                            <Setter TargetName="Glow" Property="Opacity" Value="0" />
+                            <Setter TargetName="TopLine" Property="Opacity" Value="0" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
@@ -751,7 +774,7 @@
             <Trigger Property="IsActive" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentWash}" />
                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentLine}" />
-                <Setter TargetName="Glow" Property="Opacity" Value="0.7" />
+                <Setter TargetName="Glow" Property="Opacity" Value="1" />
             </Trigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                 <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
@@ -832,7 +855,7 @@
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FontSize" Value="{StaticResource FsSmall}" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
-        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="Padding" Value="18,10" />
         <Setter Property="Margin" Value="0,0,8,0" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">

@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using MiSwitcher.Models;
+using Wpf.Ui.Controls;
 
 namespace MiSwitcher.ViewModels;
 
@@ -16,6 +17,15 @@ public sealed partial class ServerCardViewModel : ObservableObject
     public ServerKind Kind => Info.Kind;
     public string Name => Info.Name;
     public string LoginDesc => Info.LoginDesc;
+
+    /// <summary>卡片右下角的装饰图标：三张卡片结构相同，靠图标一眼分出是哪种账号体系。</summary>
+    public SymbolRegular Icon => Kind switch
+    {
+        ServerKind.Official => SymbolRegular.Person24,
+        ServerKind.Bilibili => SymbolRegular.Video24,
+        ServerKind.International => SymbolRegular.Globe24,
+        _ => SymbolRegular.Server24,
+    };
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Hint))]
