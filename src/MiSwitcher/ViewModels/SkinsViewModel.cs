@@ -57,14 +57,16 @@ public sealed partial class SkinsViewModel : ObservableObject
     [RelayCommand]
     private void Pick(SkinItemViewModel vm)
     {
-        _skin.Apply(vm.Item?.Path, Opacity);
+        _skin.Apply(SkinStore.ToStoredPath(vm.Item?.Path), Opacity);
         MarkSelection();
     }
 
     private void MarkSelection()
     {
-        // 「不使用皮肤」那一格的 Item 为 null，Apply 写回配置时存的是空串，两边要按同一形态比较
+        // 两边都归一化成「存进配置时的形态」再比：「不使用皮肤」那格的 Item 为 null（空串），
+        // 而「背景图」目录下的皮肤存的是文件名 —— 直接拿绝对路径比会永远匹配不上
         foreach (var vm in Skins)
-            vm.IsSelected = string.Equals(vm.Item?.Path ?? "", _settings.SkinFile, StringComparison.OrdinalIgnoreCase);
+            vm.IsSelected = string.Equals(SkinStore.ToStoredPath(vm.Item?.Path), _settings.SkinFile,
+                StringComparison.OrdinalIgnoreCase);
     }
 }

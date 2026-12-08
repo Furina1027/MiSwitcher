@@ -1,4 +1,4 @@
-﻿# 一键构建：dotnet publish -> 复制 exe -> Inno Setup 编译安装包
+﻿# 一键构建：dotnet test -> dotnet publish -> 复制 exe -> Inno Setup 编译安装包
 # 版本号来自 src\Directory.Build.props（唯一来源），这里读出来传给 ISCC
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -9,6 +9,12 @@ $props = [xml](Get-Content "$root\src\Directory.Build.props" -Raw -Encoding UTF8
 $version = $props.Project.PropertyGroup.Version
 if ([string]::IsNullOrWhiteSpace($version)) { throw 'src\Directory.Build.props 里没读到 Version' }
 Write-Host "版本：$version"
+
+# 打包前先跑测试：切换涉及改名/删除/覆盖游戏文件，不能带着失败的测试发安装包
+Push-Location "$root\src\MiSwitcher.Tests"
+dotnet test -c Release -v minimal
+if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+Pop-Location
 
 Push-Location "$root\src\MiSwitcher"
 dotnet publish -c Release -r win-x64 --self-contained true `

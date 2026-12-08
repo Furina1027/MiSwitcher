@@ -141,9 +141,12 @@ public sealed class PackGenerator : IPackGenerator
         {
             using var proc = Process.Start(CreateStartInfo(exe, args));
             if (proc == null) return null;
-            var stdout = await proc.StandardOutput.ReadToEndAsync(ct);
-            var stderr = await proc.StandardError.ReadToEndAsync(ct);
+            // stdout/stderr 必须并发读：顺序读时若 stderr 先写满管道缓冲区，子进程会永久阻塞
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+            var stderrTask = proc.StandardError.ReadToEndAsync(ct);
             await proc.WaitForExitAsync(ct);
+            var stdout = await stdoutTask;
+            var stderr = await stderrTask;
             return proc.ExitCode == 0 ? stdout + stderr : null;
         }
         catch

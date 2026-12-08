@@ -10,8 +10,6 @@ public sealed class GameSettings
 {
     public string GamePath { get; set; } = "";
     public string PackPath { get; set; } = "";
-    public string SkinFile { get; set; } = "";
-    public double SkinOpacity { get; set; } = 0.78;
 }
 
 public sealed class AppSettings
@@ -163,11 +161,14 @@ public sealed class AppSettings
         var root = AppLayout.AppDir;
         var parent = AppLayout.GamesRoot;
 
-        // 相对文件名（默认皮肤）按程序目录下的「背景图」文件夹解析；文件不存在则回退渐变背景
-        if (!string.IsNullOrWhiteSpace(SkinFile) && !Path.IsPathRooted(SkinFile))
+        // 皮肤路径统一收敛成「背景图」下的文件名，换盘或改安装目录名之后仍能找到；
+        // 旧配置里的绝对路径在这里迁移掉。文件不存在则回退渐变背景。
+        if (!string.IsNullOrWhiteSpace(SkinFile))
         {
-            var resolved = Path.Combine(AppLayout.SkinDir, SkinFile);
-            SkinFile = File.Exists(resolved) ? resolved : "";
+            if (Path.IsPathRooted(SkinFile))
+                SkinFile = SkinStore.ToStoredPath(SkinFile);
+            else if (!File.Exists(Path.Combine(AppLayout.SkinDir, SkinFile)))
+                SkinFile = "";
         }
 
         foreach (var g in GameCatalog.Games)

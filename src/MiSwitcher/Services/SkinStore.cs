@@ -100,4 +100,26 @@ public static class SkinStore
         f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsGif(string f) => f.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 写进配置时用的形态：位于「背景图」目录下的皮肤只存文件名。
+    /// 存绝对路径的话，安装目录换盘或改名之后皮肤会静默失效、直接退回渐变背景。
+    /// 旧切换器目录里的皮肤无法相对化，保持绝对路径。
+    /// </summary>
+    public static string ToStoredPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return "";
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var dir = Path.TrimEndingDirectorySeparator(AppLayout.SkinDir);
+            return full.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                ? Path.GetFileName(full)
+                : path;
+        }
+        catch
+        {
+            return path;
+        }
+    }
 }

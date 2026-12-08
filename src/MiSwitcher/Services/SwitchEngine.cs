@@ -48,6 +48,13 @@ public sealed class SwitchEngine
         _gameDir = Path.TrimEndingDirectorySeparator(gameDir);
         _packDir = Path.TrimEndingDirectorySeparator(packDir);
         _cleanPersistentOnRegionSwitch = cleanPersistentOnRegionSwitch;
+
+        // 盘符根目录做游戏目录时，BelongsToGame 的前缀判断会把整个盘的同名进程都当成
+        // 游戏进程，KillGame 随之误杀别的安装。游戏本体必然在某个子文件夹里，直接拒绝。
+        if (IsVolumeRoot(_gameDir))
+            throw new ArgumentException(
+                "游戏目录不能是盘符根目录，请指向游戏本体所在文件夹（如 …\\Genshin Impact Game）。",
+                nameof(gameDir));
     }
 
     // ============ 检测 ============
@@ -97,9 +104,18 @@ public sealed class SwitchEngine
         return string.IsNullOrWhiteSpace(v) ? null : v;
     }
 
-    public string? PackVersion()
+    /// <summary>
+    /// 替换包记录的对应服区版本号。官服与国际服版本号通常不同步，一律读官服值的话，
+    /// 人在国际服时会拿官服版本号去比 game_version，误报「版本不一致」。
+    /// </summary>
+    public string? PackVersion(ServerKind kind)
     {
-        var v = IniFile.ReadValue(Path.Combine(_packDir, "版本号.ini"), "配置", "替换包版本号");
+        var ini = Path.Combine(_packDir, "版本号.ini");
+        var v = IniFile.ReadValue(ini, "配置",
+            kind == ServerKind.International ? "国际服版本号" : "替换包版本号");
+        if (string.IsNullOrWhiteSpace(v) && kind == ServerKind.International)
+            // 只跑过 --side cn 的包没有国际服键，回退到官服值，避免整片显示「未找到」
+            v = IniFile.ReadValue(ini, "配置", "替换包版本号");
         return string.IsNullOrWhiteSpace(v) ? null : v;
     }
 
@@ -213,10 +229,15 @@ public sealed class SwitchEngine
                 return FailNow("资源替换包目录不能放在游戏目录内，否则复制会覆盖源文件。请把替换包放到独立目录。");
 
             var packServer = Path.Combine(_packDir, _game.PackServerFolder(target));
-            if (!Directory.Exists(packServer)) return FailNow($"替换包内缺少 {_game.PackServerFolder(target)} 文件夹");
+            // 官服/B服 共用同一套二进制，互切时既不复制文件、也不需要镜像目录存在 ——
+            // 强制要求会让「只想在官服和 B 服之间倒腾、镜像已被清掉」的场景无谓失败
+            var sameBinary = (current == ServerKind.Official && target == ServerKind.Bilibili) ||
+                             (current == ServerKind.Bilibili && target == ServerKind.Official);
+            if (!sameBinary && !Directory.Exists(packServer))
+                return FailNow($"替换包内缺少 {_game.PackServerFolder(target)} 文件夹");
 
             // 版本校验提示信息（UI 层决定是否阻断，这里记录）
-            var gv = GameVersion(); var pv = PackVersion();
+            var gv = GameVersion(); var pv = PackVersion(current);
             if (gv != null && pv != null && gv != pv)
                 Log($"⚠ 版本不一致：游戏 {gv} / 替换包 {pv}，继续切换可能需要更新资源替换包");
 
@@ -224,6 +245,12 @@ public sealed class SwitchEngine
             ReportStage("校验游戏目录", 5);
             var curData = ExistingDataFolder();
             if (curData == "") return FailNow("未在游戏目录找到 YuanShen_Data / GenshinImpact_Data 等数据文件夹，请确认游戏路径正确");
+
+            // 进程被强杀或断电会留下 FileCopier 的 .part 临时文件：它们不属于任何镜像，
+            // 既不会被覆盖也进不了删除清单，只会一直占着空间。趁还没动游戏目录先清掉。
+            ReportStage("清理残留临时文件", 7);
+            var staleParts = await Task.Run(() => DeleteStaleParts(ct), ct);
+            if (staleParts > 0) Log($"清理残留临时文件 {staleParts} 个（上次切换被中断所致）");
 
             // 镜像目录动辄数千个文件，递归扫描放后台线程，否则 UI 会冻结数秒
             ReportStage("扫描资源替换包", 10);
@@ -235,7 +262,8 @@ public sealed class SwitchEngine
             var officialRels = scans[0];
             var intlRels = scans[1];
             var targetRels = target == ServerKind.International ? intlRels : officialRels;
-            if (targetRels.Count == 0)
+            // 官服/B服 互切不复制文件，镜像为空也照样能完成（只需要 B 服组件）
+            if (!sameBinary && targetRels.Count == 0)
                 return FailNow($"替换包内 {_game.PackServerFolder(target)} 文件夹为空，请重新生成或检查路径。");
             // 目标镜像做成 HashSet：后面「残留是否属于目标服」的查询是热路径，
             // 用 List.Contains 会退化成 O(n²)（数千项 × 数千次字符串比较）
@@ -243,8 +271,6 @@ public sealed class SwitchEngine
 
             // 先把「要复制什么、包是否完整」查清楚，再动游戏目录：
             // 替换包缺文件时直接失败，不能先删掉旧服文件再发现包不完整。
-            var sameBinary = (current == ServerKind.Official && target == ServerKind.Bilibili) ||
-                             (current == ServerKind.Bilibili && target == ServerKind.Official);
             List<CopyItem>? copyPlan = null;
             if (!sameBinary)
             {
@@ -365,6 +391,11 @@ public sealed class SwitchEngine
                             lock (log) log.Add("删除：" + expanded);
                         }
                     }
+
+                // 切离 B 服时登录框文件已逐个删掉，但 BLPlatform64 这层目录本身会留下来。
+                // 它是我们自己复制进去的，空了就一并清掉；非空或被占用则保留，不影响游戏启动。
+                if (target != ServerKind.Bilibili)
+                    TryRemoveEmptyBiliLoginDir(targetData, log);
             }, ct);
 
             // Persistent 清理开关（设置页可开，默认关）：跨区（国服↔国际）切换且目标镜像
@@ -493,7 +524,7 @@ public sealed class SwitchEngine
         }
     }
 
-    /// <summary>删除目录（游戏会把缓存文件设为只读，先统一清属性再删）。可在后台线程调用。</summary>
+    /// <summary>删除目录（游戏会把缓存文件和缓存目录都设成只读，先统一清属性再删）。可在后台线程调用。</summary>
     private static void DeleteReadOnlyTree(string dir, CancellationToken ct)
     {
         foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
@@ -501,8 +532,64 @@ public sealed class SwitchEngine
             ct.ThrowIfCancellationRequested();
             try { File.SetAttributes(f, FileAttributes.Normal); } catch { /* 单个失败不阻断 */ }
         }
+        // 目录自身带只读位时 Directory.Delete 同样抛 UnauthorizedAccessException，
+        // 而游戏正是连目录一起设只读的 —— 只清文件属性不够。
+        foreach (var d in Directory.EnumerateDirectories(dir, "*", SearchOption.AllDirectories))
+        {
+            ct.ThrowIfCancellationRequested();
+            try { File.SetAttributes(d, FileAttributes.Normal); } catch { /* 单个失败不阻断 */ }
+        }
+        try { File.SetAttributes(dir, FileAttributes.Normal); } catch { /* 同上 */ }
         ct.ThrowIfCancellationRequested();
         Directory.Delete(dir, true);
+    }
+
+    /// <summary>删除 FileCopier 遗留的 *.part 临时文件，返回删除数量。可在后台线程调用。</summary>
+    private int DeleteStaleParts(CancellationToken ct)
+    {
+        var count = 0;
+        foreach (var f in Directory.EnumerateFiles(_gameDir, "*.part", SearchOption.AllDirectories))
+        {
+            ct.ThrowIfCancellationRequested();
+            try { File.Delete(f); count++; }
+            catch { /* 被占用则留着，下次切换再清 */ }
+        }
+        return count;
+    }
+
+    /// <summary>登录框文件删完后清掉空的 BLPlatform64 目录。可在后台线程调用。</summary>
+    private void TryRemoveEmptyBiliLoginDir(string dataFolder, List<string> log)
+    {
+        try
+        {
+            var baseDir = SdkTargetDir(dataFolder);
+            var dir = Path.Combine(_gameDir, baseDir, "BLPlatform64");
+            if (!Directory.Exists(dir)) return;
+            if (Directory.GetFileSystemEntries(dir).Length > 0) return;
+            Directory.Delete(dir);
+            lock (log) log.Add($"删除：{baseDir}\\BLPlatform64（空目录）");
+        }
+        catch
+        {
+            // 非空、被占用或无权限时保留：空目录留在游戏里无害，不值得为此让整次切换失败
+        }
+    }
+
+    private static bool IsVolumeRoot(string dir)
+    {
+        try
+        {
+            var full = Path.GetFullPath(dir);
+            var root = Path.GetPathRoot(full);
+            return !string.IsNullOrEmpty(root) &&
+                   string.Equals(Path.TrimEndingDirectorySeparator(full),
+                                 Path.TrimEndingDirectorySeparator(root),
+                                 StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;   // 路径不合法时交给后续的目录存在性校验去报错
+        }
     }
 
     private async Task InstallBiliSdkAsync(string targetData, List<string> log,

@@ -51,11 +51,16 @@
 python tools\gen_pack.py
 # 常用参数：--games hk4e,hkrpg,nap,hyg / --side cn|intl|both / --dry-run / --out <目录>
 #           --cn-snapshot 配合 --pkg-repo 可用本地历史快照免联网凭据
+#           --keep-stale 不清理镜像里的旧版本残留（镜像里放了自定义内容时用）
 ```
 
 脚本内置米哈游 Sophon chunk 下载的独立实现（仅需 `pip install zstandard`），只下载两服内容不同的
 文件；`StreamingAssets\Blocks\` 下的内容块不收录（客户端会按版本标记自行修复），Persistent 与
 B服组件原样保留。输出位置自动定位切换器安装目录，也可用 `--out` 指定。
+
+生成时会清理镜像目录里「不在本次清单且不受保护」的旧版本残留（Persistent 与 StreamingAssets
+顶层标记除外）。删除清单在 `--dry-run` 下会完整预览，实际执行时逐条打日志；镜像里放了自定义
+内容时用 `--keep-stale` 关闭清理。
 
 ## 切换机制
 
@@ -112,19 +117,31 @@ cd src\MiSwitcher
 dotnet run -c Release            # 直接运行（NuGet 依赖 WpfAnimatedGif，自动还原）
 ```
 
+### 跑测试
+
+```powershell
+cd src\MiSwitcher.Tests
+dotnet test                      # 97 个用例，约 3 秒
+```
+
+覆盖 `SwitchEngine` 的检测 / 切换 / 取消 / 失败路径（真的建临时游戏目录跑完整流程，重点验证
+「失败或取消时游戏目录没被动过」）、`IniFile` 的三级回退与 GBK 兼容、`FileCopier` 的原子复制
+与空间预检、`GameCatalog` 的数据完整性。切换是不可逆操作，改引擎前后请先跑一遍。
+
 ### 打包安装器
 
 ```powershell
-# 一键：单文件发布 -> 编译 Inno Setup 安装包
+# 一键：跑测试 -> 单文件发布 -> 编译 Inno Setup 安装包
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 `build.ps1` 依次执行：
 
 1. 从 `src\Directory.Build.props` 读出版本号
-2. `dotnet publish`（单文件自包含，无需目标机安装 .NET 运行时）
-3. 复制主程序到 `publish\`
-4. 调用 ISCC 编译 `installer.iss` → 产物：`安装包\MiSwitcher-Setup-<版本>.exe`
+2. `dotnet test`（测试失败则中止，不打包）
+3. `dotnet publish`（单文件自包含，无需目标机安装 .NET 运行时）
+4. 复制主程序到 `publish\`
+5. 调用 ISCC 编译 `installer.iss` → 产物：`安装包\MiSwitcher-Setup-<版本>.exe`
 
 不想用脚本时可手动执行等价命令（完整参数见 `build.ps1`）：
 
@@ -172,6 +189,8 @@ src/MiSwitcher/
 │   └── Controls/          LogPanel（虚拟化 + 自动滚底）
 ├── Themes/                Tokens.xaml（设计令牌）/ Controls.xaml（控件样式）
 └── Converters/
+
+src/MiSwitcher.Tests/       xUnit：SwitchEngine / IniFile / FileCopier / GameCatalog / LogLine
 ```
 
 配色、字号、间距、圆角全部收敛在 `Themes/Tokens.xaml`，换肤只改这一个文件；

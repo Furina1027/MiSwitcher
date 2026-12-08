@@ -97,13 +97,27 @@ public sealed class DialogService : IDialogService
         return dialog;
     }
 
+    private static bool _warnedMissingCloseButton;
+
     private static void HideTemplateCloseButton(ContentDialog dialog)
     {
         var template = dialog.Template;
         if (template == null) return;
 
-        if (template.FindName("CloseButton", dialog) is UIElement closeButton)
-            closeButton.Visibility = Visibility.Collapsed;
+        if (template.FindName("CloseButton", dialog) is not UIElement closeButton)
+        {
+            // WPF-UI 升级后模板里的部件名可能变，FindName 静默返回 null，对话框右下角会重新
+            // 出现一个没有文字的空按钮。至少留一条日志，别让它悄悄回归。
+            if (!_warnedMissingCloseButton)
+            {
+                _warnedMissingCloseButton = true;
+                AppLog.Write("ContentDialog 模板里找不到 CloseButton（WPF-UI 版本可能已变），" +
+                             "对话框右下角会出现空按钮。");
+            }
+            return;
+        }
+
+        closeButton.Visibility = Visibility.Collapsed;
         if (template.FindName("CloseColumn", dialog) is ColumnDefinition closeColumn)
             closeColumn.Width = new GridLength(0);
         if (template.FindName("SecondSpacer", dialog) is ColumnDefinition secondSpacer)

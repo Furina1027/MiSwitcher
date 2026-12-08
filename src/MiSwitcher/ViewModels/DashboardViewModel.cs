@@ -208,7 +208,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             TitleHint = Current.DisplayName + " · 当前服务器：" + Current.Def.Server(kind).Name;
 
             var gv = eng.GameVersion();
-            var pv = eng.PackVersion();
+            var pv = eng.PackVersion(kind);
             GameVersionText = "游戏版本 " + (gv ?? "未知");
             PackVersionText = "替换包 " + (pv ?? "未找到");
             IsVersionMismatch = gv != null && pv != null && gv != pv;
@@ -270,9 +270,11 @@ public sealed partial class DashboardViewModel : ObservableObject
         try { eng = Engine(); }
         catch (Exception ex) { await AlertAsync("无法切换", ex.Message, DialogKind.Error); return; }
 
-        // 版本不一致时先拦一道：README 要求两者一致，直接放行很容易切出 31-4302
+        // 版本不一致时先拦一道：README 要求两者一致，直接放行很容易切出 31-4302。
+        // 重新 Detect 一次而不是用界面上的 _currentKind —— 用户可能刚在启动器里换过渠道。
+        var currentKind = eng.Detect(out _);
         var gv = eng.GameVersion();
-        var pv = eng.PackVersion();
+        var pv = eng.PackVersion(currentKind);
         if (gv != null && pv != null && gv != pv)
         {
             var goOn = await _dialogs.ConfirmAsync("版本不一致",
@@ -412,7 +414,8 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         var dir = Current.Settings.GamePath;
         if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
-            Process.Start("explorer.exe", dir);
+            // 走 ArgumentList 而不是直接传字符串：路径带空格时不会被拆成多个参数
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { dir } });
         else
             _ = AlertAsync("无法打开", "游戏目录不存在，请先在设置中配置。", DialogKind.Error);
     }

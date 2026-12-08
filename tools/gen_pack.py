@@ -19,8 +19,13 @@
   python tools/gen_pack.py --dry-run              # 只打印差异清单不下载
   python tools/gen_pack.py --side cn|intl|both    # 只生成某一侧, 默认 both
   python tools/gen_pack.py --cn-snapshot          # CN 用本地历史快照(免联网凭据)
+  python tools/gen_pack.py --keep-stale           # 不清理镜像里的旧版本残留文件
   python tools/gen_pack.py --no-proxy             # 强制直连(忽略 HTTP_PROXY 等环境变量)
   python tools/gen_pack.py --proxy http://127.0.0.1:7897   # 显式指定代理
+
+清理说明: 生成时会删掉镜像目录里「不在本次清单且不受保护」的旧文件（Persistent 与
+StreamingAssets 顶层标记除外）。删除清单在 --dry-run 下会完整预览，实际执行时也会逐条
+打日志。镜像里放了自定义内容时用 --keep-stale 关闭清理。
 
 网络说明: urllib 默认会读 HTTP_PROXY/HTTPS_PROXY 环境变量。若这些变量指向一个连不通
 的代理(典型症状: SSL EOF / Connection refused / 长时间无响应), 用 --no-proxy 强制直连,
@@ -331,6 +336,57 @@ def diff_side(mine: dict, other: dict) -> list:
     return res
 
 
+# ============ 镜像内旧文件清理 ============
+
+STALE_LOG_LIMIT = 20      # 清理日志最多逐条列出多少个文件，超出只报剩余数量
+
+
+def is_protected(rel: str) -> bool:
+    """不受清理影响的既有内容（chunk 拿不到、由采集或旧包提供）。"""
+    parts = rel.lower().split('/')
+    if 'persistent' in parts:
+        return True  # 「采集 Persistent」收集的热更
+    # StreamingAssets 顶层的小版本标记（*_revision / *_version 等，驱动客户端自愈 .blk）。
+    # 原判断用 len(parts) == 3 卡死的目录深度，镜像布局一变就失效；
+    # 改成定位 streamingassets 段再看它下面是不是直接就是文件。
+    if 'streamingassets' in parts:
+        i = parts.index('streamingassets')
+        if i + 1 == len(parts) - 1 and not parts[-1].endswith('.blk'):
+            return True
+    return False
+
+
+def stale_files(dest: Path, wanted_keys: set[str]) -> list[tuple[Path, int]]:
+    """镜像目录里「不在本次清单且不受保护」的旧文件，连同大小一起返回。
+
+    只读不删，调用方自己决定预览还是执行 —— 删除不可逆，清单必须能先完整打印出来
+    给用户核对。原来这里是列表推导里直接 unlink，删了什么没有任何记录。
+    """
+    out = []
+    for p in dest.rglob('*'):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(dest).as_posix()
+        if rel.lower() in wanted_keys or is_protected(rel):
+            continue
+        try:
+            size = p.stat().st_size
+        except OSError:
+            size = 0      # 枚举后被删或被占用：按 0 计，实际删除时再处理
+        out.append((p, size))
+    return out
+
+
+def report_stale(mirror: str, stale: list[tuple[Path, int]], dest: Path, verb: str) -> None:
+    """打印清理清单：先汇总再逐条（超过上限只报剩余数量）。"""
+    total = sum(size for _, size in stale)
+    log(f'[{mirror}] {verb}旧版本残留 {len(stale)} 个文件, 共 {total / 1048576:.0f} MB')
+    for p, size in stale[:STALE_LOG_LIMIT]:
+        log(f'    - {size / 1048576:8.1f} MB  {p.relative_to(dest).as_posix()}')
+    if len(stale) > STALE_LOG_LIMIT:
+        log(f'    … 另有 {len(stale) - STALE_LOG_LIMIT} 个未逐条列出')
+
+
 # ============ chunk 下载与组装 ============
 
 def file_matches(path: Path, fe: dict) -> bool:
@@ -401,10 +457,43 @@ def download_file(fe: dict, prefix: str, suffix: str, out_dir: Path) -> bool:
         return False
 
 
+# ============ 版本号.ini ============
+
+def update_version_ini(ini: Path, updates: dict[str, str]) -> None:
+    """改写 版本号.ini 的指定键，其余键原样保留。
+
+    原来这里是整文件覆盖，只跑单侧（--side intl）会把官服版本号整个抹掉，
+    主界面「替换包版本」随之显示错误。改成先读回旧值再合并。
+    """
+    existing: dict[str, str] = {}
+    order: list[str] = []
+    if ini.is_file():
+        raw = ini.read_bytes()
+        try:
+            text = raw.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            text = raw.decode('gbk', errors='replace')      # 早期版本用 gbk 写
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith((';', '#', '[')) or '=' not in line:
+                continue
+            key, value = line.split('=', 1)
+            key = key.strip()
+            if key not in existing:
+                order.append(key)
+            existing[key] = value.strip()
+    for key, value in updates.items():
+        if key not in existing:
+            order.append(key)
+        existing[key] = value
+    ini.parent.mkdir(parents=True, exist_ok=True)
+    ini.write_bytes(('[配置]\r\n' + ''.join(f'{k}={existing[k]}\r\n' for k in order)).encode('utf-8'))
+
+
 # ============ 生成主流程 ============
 
 def generate(game: str, cfg: dict, out_root: Path, side: str, dry: bool, cn_snapshot: bool,
-             pkg_repo: Path | None = None) -> bool:
+             pkg_repo: Path | None = None, keep_stale: bool = False) -> bool:
     log(f'===== {cfg["name"]} ({game})')
     cn_map: dict = {}
     gl_map: dict = {}
@@ -443,28 +532,26 @@ def generate(game: str, cfg: dict, out_root: Path, side: str, dry: bool, cn_snap
         wanted = diff_side(mine, other)
         total = sum(rec[0]['size'] for rec in wanted)
         log(f'[{mirror}] 差异文件 {len(wanted)} 个, 共 {total / 1048576:.0f} MB')
+        dest = out_root / cfg['dir'] / mirror
+        wanted_keys = {rec[0]['file'].lower() for rec in wanted}
+
         if dry:
             for rec in sorted(wanted, key=lambda x: -x[0]['size']):
                 print(f'    {rec[0]["size"] / 1048576:9.1f} MB  {rec[0]["file"]}')
+            # 清理同样是不可逆操作，dry-run 必须一并预览 —— 否则「不下载」会被误当成安全
+            if keep_stale:
+                log(f'[{mirror}] --keep-stale：不清理旧版本残留')
+            elif dest.is_dir():
+                stale = stale_files(dest, wanted_keys)
+                if stale:
+                    report_stale(mirror, stale, dest, '将清理')
+                else:
+                    log(f'[{mirror}] 无旧版本残留需清理')
+            else:
+                log(f'[{mirror}] 镜像目录尚不存在（{dest}），无需清理')
             continue
 
-        dest = out_root / cfg['dir'] / mirror
         dest.mkdir(parents=True, exist_ok=True)
-        wanted_keys = {rec[0]['file'].lower() for rec in wanted}
-
-        def is_protected(rel: str) -> bool:
-            """不受清理影响的既有内容（chunk 拿不到、由采集或旧包提供）。"""
-            parts = rel.lower().split('/')
-            if 'persistent' in parts:
-                return True  # 「采集 Persistent」收集的热更
-            # StreamingAssets 顶层的小版本标记（*_revision / *_version 等，驱动客户端自愈 .blk）。
-            # 原判断用 len(parts) == 3 卡死的目录深度，镜像布局一变就失效；
-            # 改成定位 streamingassets 段再看它下面是不是直接就是文件。
-            if 'streamingassets' in parts:
-                i = parts.index('streamingassets')
-                if i + 1 == len(parts) - 1 and not parts[-1].endswith('.blk'):
-                    return True
-            return False
 
         # 断点续传：已存在且大小/MD5 与清单一致的文件直接跳过
         todo = []
@@ -476,11 +563,26 @@ def generate(game: str, cfg: dict, out_root: Path, side: str, dry: bool, cn_snap
             else:
                 todo.append(rec)
         todo_bytes = sum(rec[0]['size'] for rec in todo)
+
         # 清理非本次清单且不受保护的旧文件（旧版本残留）
-        for p in [p for p in dest.rglob('*') if p.is_file()
-                  and p.relative_to(dest).as_posix().lower() not in wanted_keys
-                  and not is_protected(p.relative_to(dest).as_posix())]:
-            p.unlink()
+        if keep_stale:
+            log(f'[{mirror}] --keep-stale：跳过旧文件清理')
+        else:
+            stale = stale_files(dest, wanted_keys)
+            if stale:
+                report_stale(mirror, stale, dest, '清理')
+                removed = failed = 0
+                for p, _ in stale:
+                    try:
+                        p.unlink()
+                        removed += 1
+                    except OSError as exc:
+                        failed += 1
+                        log(f'    ✗ 无法删除 {p.relative_to(dest).as_posix()}: {exc}')
+                log(f'[{mirror}] 已清理 {removed} 个'
+                    + (f'，{failed} 个删除失败' if failed else ''))
+            else:
+                log(f'[{mirror}] 无旧版本残留需清理')
         if skipped:
             log(f'[{mirror}] 断点续传：{skipped} 个文件已存在且校验通过，跳过')
         log(f'[{mirror}] 待下载 {len(todo)} 个文件, 共 {todo_bytes / 1048576:.0f} MB')
@@ -508,11 +610,16 @@ def generate(game: str, cfg: dict, out_root: Path, side: str, dry: bool, cn_snap
         else:
             log(f'[{mirror}] 无需下载，已是最新')
 
-    if not dry and side in ('cn', 'both'):
-        ini = out_root / cfg['dir'] / '版本号.ini'
-        # UTF-8 写入（读取端兼容 UTF-8 与旧 GBK 包）；早期版本用 gbk，历史包仍可读
-        ini.write_bytes(('[配置]\r\n替换包版本号=' + cn_tag + '\r\n').encode('utf-8'))
-        log(f'版本号.ini -> {cn_tag}')
+    if not dry:
+        updates = {}
+        if side in ('cn', 'both'):
+            updates['替换包版本号'] = cn_tag
+        if side in ('intl', 'both'):
+            updates['国际服版本号'] = gl_tag
+        if updates:
+            # UTF-8 写入（读取端兼容 UTF-8 与旧 GBK 包）；只跑单侧时另一侧版本号由 update_version_ini 保留
+            update_version_ini(out_root / cfg['dir'] / '版本号.ini', updates)
+            log('版本号.ini -> ' + '，'.join(f'{k}={v}' for k, v in updates.items()))
     return all_ok
 
 
@@ -530,6 +637,8 @@ def main() -> int:
                     help='显式指定代理，如 http://127.0.0.1:7897（不指定则跟随环境变量）')
     ap.add_argument('--no-proxy', action='store_true',
                     help='强制直连，忽略 HTTP_PROXY/HTTPS_PROXY 等环境变量')
+    ap.add_argument('--keep-stale', action='store_true',
+                    help='不清理镜像目录里不在本次清单中的旧文件（镜像放了自定义内容时用）')
     args = ap.parse_args()
 
     init_http(args.proxy, args.no_proxy)
@@ -568,7 +677,8 @@ def main() -> int:
                 out_root = app_dir / '资源替换包'
             log(f'{cfg["name"]} 输出位置: {out_root / cfg["dir"]}')
         try:
-            ok &= generate(g, cfg, out_root, args.side, args.dry_run, args.cn_snapshot, args.pkg_repo)
+            ok &= generate(g, cfg, out_root, args.side, args.dry_run, args.cn_snapshot,
+                           args.pkg_repo, args.keep_stale)
         except Exception as exc:  # noqa: BLE001
             ok = False
             log(f'✗ {g} 失败: {exc}')
