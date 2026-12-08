@@ -30,7 +30,7 @@ public sealed class ServerInfo
 
 public sealed class GameDefinition
 {
-    public string Id { get; init; } = "";                    // genshin / starrail / zzz
+    public string Id { get; init; } = "";                    // genshin / starrail / zzz / petitplanet
     public string DisplayName { get; init; } = "";           // 原神
     public string Subtitle { get; init; } = "";              // 副标题
     public string Accent { get; init; } = "#E8B45A";         // 主题强调色
@@ -186,6 +186,39 @@ public static class GameCatalog
                 [ServerKind.Official] = new() { Kind = ServerKind.Official, Name = "官服", Channel = "1", SubChannel = "1", Cps = "zzz_mktbackup2_pc", CpsAliases = new[] { "zzz_mktbackup2_pc" } },
                 [ServerKind.Bilibili] = new() { Kind = ServerKind.Bilibili, Name = "B服", Channel = "14", SubChannel = "0", Cps = "zzz_bilibili_pc", CpsAliases = new[] { "zzz_bilibili_pc" } },
                 [ServerKind.International] = new() { Kind = ServerKind.International, Name = "国际服", Channel = "1", SubChannel = "0", Cps = "zzz_oversea_gw_pc", CpsAliases = new[] { "zzz_oversea_gw_pc" } },
+            },
+        },
+        new GameDefinition
+        {
+            Id = "petitplanet",
+            DisplayName = "星布谷地",
+            Subtitle = "Petit Planet · 三服切换",
+            Accent = "#7CD6A5",
+            AccentDeep = "#2E6E50",
+            IconPath = "Assets/petitplanet.png",
+            Glyph = "\uE909",
+            GameExeNames = new[] { "PetitPlanet" },
+            ExeOfficial = "PetitPlanet.exe",
+            ExeInternational = "PetitPlanet.exe",
+            DataFolderOfficial = "PetitPlanet_Data",
+            DataFolderInternational = "PetitPlanet_Data",
+            RenameDataFolder = false,
+            DefaultPackDir = "星布谷地三服切换器",
+            PackFolderName = "星布谷地",
+            PackServerFolderOfficial = "星布谷地米哈游官服",
+            PackServerFolderInternational = "星布谷地国际服",
+            PackBiliLoginFolder = "",
+            PackSdkDllName = "PCGameSDK.dll",
+            SdkTargetRelativeDir = "{DATA}\\Plugins\\x86_64",
+            LegacyConfigFile = "konfig.ini",
+            LegacyConfigPathKey = "星布谷地路径",
+            LegacyBiliLoginDir = "",
+            ExtraDeletes = new Dictionary<ServerKind, string[]>(),
+            Servers = new Dictionary<ServerKind, ServerInfo>
+            {
+                [ServerKind.Official] = new() { Kind = ServerKind.Official, Name = "官服", Channel = "1", SubChannel = "1", Cps = "hyp_mihoyo", CpsAliases = new[] { "hyp_mihoyo", "mihoyo" } },
+                [ServerKind.Bilibili] = new() { Kind = ServerKind.Bilibili, Name = "B服", Channel = "14", SubChannel = "0", Cps = "pcbilibili", CpsAliases = new[] { "pcbilibili", "bilibili" } },
+                [ServerKind.International] = new() { Kind = ServerKind.International, Name = "国际服", Channel = "1", SubChannel = "0", Cps = "hyp_hoyoverse", CpsAliases = new[] { "hyp_hoyoverse", "hoyoverse_pc" } },
             },
         },
     };

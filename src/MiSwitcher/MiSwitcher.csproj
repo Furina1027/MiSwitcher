@@ -28,6 +28,7 @@
     <Resource Include="Assets\genshin.png" />
     <Resource Include="Assets\starrail.png" />
     <Resource Include="Assets\zzz.png" />
+    <Resource Include="Assets\petitplanet.png" />
   </ItemGroup>
 
 </Project>

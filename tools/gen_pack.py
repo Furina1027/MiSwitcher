@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """米家三合一切换器 资源替换包生成脚本（chunk 下载版，完全独立）
 
-用米哈游 Sophon 分块下载接口，生成三个游戏的「官服 / 国际服」镜像文件夹：
+用米哈游 Sophon 分块下载接口，生成各个游戏的「官服 / 国际服」镜像文件夹：
   1. 取 CN / 国际服 启动器分支凭据 (getGameBranches)
   2. getBuild 取双方「游戏资源」manifest（zstd 压缩的 protobuf，本脚本手工解码）
   3. 按路径（数据文件夹名归一）对比，筛出两服内容不同的文件
@@ -13,9 +13,9 @@
 无标准库实现）；除 zstandard 外无任何第三方依赖。
 
 用法:
-  python tools/gen_pack.py                        # 三游戏全量, 输出到切换器实际配置的替换包位置
-  python tools/gen_pack.py --games hk4e,nap       # 指定游戏 (hk4e / hkrpg / nap)
-  python tools/gen_pack.py --out <目录>           # 指定输出根目录(其下 原神/星穹铁道/绝区零)
+  python tools/gen_pack.py                        # 四游戏全量, 输出到切换器实际配置的替换包位置
+  python tools/gen_pack.py --games hk4e,nap       # 指定游戏 (hk4e / hkrpg / nap / hyg)
+  python tools/gen_pack.py --out <目录>           # 指定输出根目录(其下 原神/星穹铁道/绝区零/星布谷地)
   python tools/gen_pack.py --dry-run              # 只打印差异清单不下载
   python tools/gen_pack.py --side cn|intl|both    # 只生成某一侧, 默认 both
   python tools/gen_pack.py --cn-snapshot          # CN 用本地历史快照(免联网凭据)
@@ -95,6 +95,8 @@ GAMES = {
                   mirror_cn='星铁米哈游官服', mirror_intl='星铁国际服', data=None),
     'nap': dict(name='绝区零', dir='绝区零', cn='x6znKlJ0xK', glob='U5hbdsT9W7',
                 mirror_cn='绝区零米哈游官服', mirror_intl='绝区零国际服', data=None),
+    'hyg': dict(name='星布谷地', dir='星布谷地', cn='ERYDdvf0w8', glob='viiywh5G2H',
+                mirror_cn='星布谷地米哈游官服', mirror_intl='星布谷地国际服', data=None),
 }
 
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36'
@@ -516,9 +518,9 @@ def generate(game: str, cfg: dict, out_root: Path, side: str, dry: bool, cn_snap
 
 def main() -> int:
     ap = argparse.ArgumentParser(description='生成米家三合一切换器资源替换包（chunk 下载，完全独立）')
-    ap.add_argument('--games', default='hk4e,hkrpg,nap')
+    ap.add_argument('--games', default='hk4e,hkrpg,nap,hyg')
     ap.add_argument('--out', type=Path, default=None,
-                    help='输出根目录（其下按 原神/星穹铁道/绝区零 落盘）；不指定则自动定位切换器安装目录')
+                    help='输出根目录（其下按 原神/星穹铁道/绝区零/星布谷地 落盘）；不指定则自动定位切换器安装目录')
     ap.add_argument('--side', choices=['cn', 'intl', 'both'], default='both')
     ap.add_argument('--dry-run', action='store_true', help='只打印差异清单，不下载')
     ap.add_argument('--cn-snapshot', action='store_true', help='CN 使用本地历史快照免凭据')

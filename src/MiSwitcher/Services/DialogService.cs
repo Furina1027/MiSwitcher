@@ -91,6 +91,22 @@ public sealed class DialogService : IDialogService
             CloseButtonText = "",
         };
         if (confirm) dialog.SecondaryButtonText = "取消";
+        // Wpf.Ui 的模板始终渲染 CloseButton（没有可见性绑定），文字为空时只留下一个空框；
+        // 这里在模板加载后把它和它占的列一起收掉，避免对话框右下角出现无名按钮。
+        dialog.Loaded += (_, _) => HideTemplateCloseButton(dialog);
         return dialog;
+    }
+
+    private static void HideTemplateCloseButton(ContentDialog dialog)
+    {
+        var template = dialog.Template;
+        if (template == null) return;
+
+        if (template.FindName("CloseButton", dialog) is UIElement closeButton)
+            closeButton.Visibility = Visibility.Collapsed;
+        if (template.FindName("CloseColumn", dialog) is ColumnDefinition closeColumn)
+            closeColumn.Width = new GridLength(0);
+        if (template.FindName("SecondSpacer", dialog) is ColumnDefinition secondSpacer)
+            secondSpacer.Width = new GridLength(0);
     }
 }

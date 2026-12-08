@@ -26,7 +26,7 @@ public sealed class SwitchResult
 }
 
 /// <summary>
-/// 三游戏通用切换引擎。机制逆向自原三服切换器：
+/// 多游戏通用切换引擎。机制逆向自原三服切换器：
 /// (原神)Data 文件夹改名 → 清理其他服残留 → 从资源替换包镜像覆盖 →
 /// B服写入 PCGameSDK.dll + BLPlatform64 登录框 → 改写 config.ini 渠道字段。
 /// 不做切换前备份：替换包可随时通过 chunk 脚本重新生成，两服镜像即互为恢复源。

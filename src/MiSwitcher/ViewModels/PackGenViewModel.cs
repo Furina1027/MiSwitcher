@@ -16,7 +16,7 @@ public sealed partial class PackGenGameViewModel : ObservableObject
         Name = name;
     }
 
-    /// <summary>gen_pack.py 的游戏 ID（hk4e / hkrpg / nap）。</summary>
+    /// <summary>gen_pack.py 的游戏 ID（hk4e / hkrpg / nap / hyg）。</summary>
     public string Id { get; }
     public string Name { get; }
 
@@ -58,6 +58,7 @@ public sealed partial class PackGenViewModel : ObservableObject
         Games.Add(new PackGenGameViewModel("hk4e", "原神"));
         Games.Add(new PackGenGameViewModel("hkrpg", "星穹铁道"));
         Games.Add(new PackGenGameViewModel("nap", "绝区零"));
+        Games.Add(new PackGenGameViewModel("hyg", "星布谷地"));
 
         LogLines.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasLog));
         _ = ProbeAsync();

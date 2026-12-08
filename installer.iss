@@ -29,7 +29,10 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=lowest
+; 程序清单本身是 requireAdministrator，启动程序时会自动弹 UAC。
+; 安装包也设为管理员：Inno 6 的 SetupLdr 固定 asInvoker，由它在启动时自动申请提权；
+; 卸载时也需要管理员才能删除受保护文件。
+PrivilegesRequired=admin
 ShowLanguageDialog=no
 
 [Languages]
@@ -43,19 +46,21 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Name: "{app}\资源替换包\原神"
 Name: "{app}\资源替换包\星穹铁道"
 Name: "{app}\资源替换包\绝区零"
+Name: "{app}\资源替换包\星布谷地"
 
 [Files]
 Source: "publish\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 ; 安装包仅内置芙芙背景，其余背景图可自行放入 {app}\背景图
 Source: "assets\背景图\芙芙·当前背景.png"; DestDir: "{app}\背景图"; Flags: ignoreversion
-; B服组件：PCGameSDK.dll 三游戏共用同一份，分别复制到三个游戏目录；
+; B服组件：PCGameSDK.dll 各游戏共用同一份，分别复制到各游戏目录；
 ; 登录框 BLPlatform64 同样通用，只在 资源替换包\ 根放一份 —— SwitchEngine 会按
 ; <资源替换包>\BLPlatform64 这个路径去找，不要改这里的落点。
 Source: "assets\替换包内置\*"; DestDir: "{app}\资源替换包"; Excludes: "PCGameSDK.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "assets\替换包内置\PCGameSDK.dll"; DestDir: "{app}\资源替换包\原神"; Flags: ignoreversion
 Source: "assets\替换包内置\PCGameSDK.dll"; DestDir: "{app}\资源替换包\星穹铁道"; Flags: ignoreversion
 Source: "assets\替换包内置\PCGameSDK.dll"; DestDir: "{app}\资源替换包\绝区零"; Flags: ignoreversion
+Source: "assets\替换包内置\PCGameSDK.dll"; DestDir: "{app}\资源替换包\星布谷地"; Flags: ignoreversion
 ; 替换包生成脚本（默认自动定位本安装目录的替换包位置）
 Source: "tools\gen_pack.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 

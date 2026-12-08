@@ -12,7 +12,7 @@ public sealed record PythonProbe(bool Available, string? Version, bool HasZstand
 
 public sealed class PackGenOptions
 {
-    /// <summary>gen_pack.py 的游戏 ID（hk4e / hkrpg / nap）。</summary>
+    /// <summary>gen_pack.py 的游戏 ID（hk4e / hkrpg / nap / hyg）。</summary>
     public IReadOnlyList<string> Games { get; init; } = Array.Empty<string>();
     public string Side { get; init; } = "both";
     public bool DryRun { get; init; }
